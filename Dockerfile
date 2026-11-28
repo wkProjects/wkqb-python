@@ -11,7 +11,10 @@ RUN uv sync --locked --no-dev --no-editable
 
 # Runtime: Python and the virtualenv only (same base image, so the venv's python link fits)
 FROM python:3.15-alpine
-RUN apk add --no-cache tini
+# The base image has no bytecode for the standard library, and as nobody the bot can't write it, so it would
+# compile it on every start: ~35 s instead of ~10 s under the pod's CPU limit (75m)
+RUN apk add --no-cache tini \
+    && python -m compileall -q -j 0 "$(python -c "import sysconfig; print(sysconfig.get_path('stdlib'))")"
 COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER nobody
