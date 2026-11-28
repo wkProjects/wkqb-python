@@ -765,24 +765,6 @@ async def test_ki_only_the_first_matching_entry_reacts() -> None:
     assert said(bot) == ["Hi Emil!"]
 
 
-async def test_solution() -> None:
-    bot, _, _ = make(configured(**WORDS, **QUIZ))
-    await bot.handle(Whisper("Bert", False, "12:34", "!solution"))
-    assert said(bot) == ["/f Bert Es läuft doch gar kein Spiel!"]
-    for text in ["!hangman", "!zeitbombe", "!quiz 1"]:
-        await bot.handle(msg("Bert", text))
-    said(bot)
-    bomb = bot.games["zeitbombe"]
-    assert isinstance(bomb, Timebomb)
-    await bot.handle(Whisper("Emil", False, "12:34", "!solution"))  # bot admins only
-    await bot.handle(msg("Bert", "!solution"))
-    await bot.handle(Whisper("Bert", False, "12:34", "!solution"))
-    assert said(bot) == [
-        "Das musst du mir flüstern!",
-        f"/f Bert Die Lösung ist: hangman: Katze, zeitbombe: {bomb.wire}, quiz: Muh",
-    ]
-
-
 async def test_slow_ki_regexes_are_cut_off(caplog: pytest.LogCaptureFixture) -> None:
     def ki(pattern: str, reaction: str, regex: bool = False) -> dict[str, object]:
         return {"pattern": pattern, "type": "regex" if regex else "plain", "reaction": [reaction]}

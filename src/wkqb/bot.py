@@ -348,23 +348,6 @@ class Bot:
         else:
             self.reply(command, "Ich kenne meine ID leider nicht :-(")
 
-    async def _solution(self, command: Command) -> None:
-        """!solution, whispered by bot admins: the solutions of the running games (undocumented, as in Perl)"""
-        if command.level < Level.ADMIN:
-            return
-        if not command.whispered:
-            self.reply(command, "Das musst du mir flüstern!")
-            return
-        solutions = []
-        for name, game in self.games.items():
-            if isinstance(game, Hangman | Wordmix):
-                solutions.append(f"{name}: {game.word}")
-            elif isinstance(game, Timebomb):
-                solutions.append(f"zeitbombe: {game.wire}")
-            elif isinstance(game, Quiz):
-                solutions.append(f"quiz: {game.current.answer}")
-        self.reply(command, f"Die Lösung ist: {', '.join(solutions)}" if solutions else "Es läuft doch gar kein Spiel!")
-
     async def _ignore(self, command: Command) -> None:
         await self._change_ignore_list(command, add=True)
 
@@ -822,7 +805,6 @@ _SYSTEM_COMMANDS: dict[str, Callable[[Bot, Command], Awaitable[None]]] = {
     "zitat": Bot._quote,
     "suche": Bot._search,
     "bid": Bot._bid,
-    "solution": Bot._solution,
     "ignore": Bot._ignore,
     "unignore": Bot._unignore,
     "cheat": Bot._cheat,
