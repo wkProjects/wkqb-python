@@ -169,6 +169,15 @@ class RoomEntered(Event):
     room: str
 
 
+@dataclass(frozen=True, slots=True)
+class WhoList(Event):
+    """The answer to /w (only for us): who is online, in all rooms. Chat admins are bold, moderators italic."""
+
+    users: tuple[str, ...]
+    admins: tuple[str, ...]
+    moderators: tuple[str, ...]
+
+
 _FLAGS = re.IGNORECASE | re.DOTALL
 _ROW = re.compile(r"^<table border=0><tr><td valign=bottom>(?P<body>.*?)</td></tr></table>$", _FLAGS)
 _TIME = re.compile(r"^<font size=-2>\((?P<time>\d\d:\d\d)\)</font> ", _FLAGS)
@@ -215,6 +224,10 @@ _AWAY = re.compile(r"</b> meldet sich kurz ab(?: \((?P<reason>.*)\))?</i>", _FLA
 _BACK = re.compile(r"</b> meldet sich wieder zur(?:&uuml;|ü)ck\.</i>", _FLAGS)
 _DICE = re.compile(r"w&uuml;rfelt eine <b>(?P<result>\d+)</b>", _FLAGS)
 _ROOM_ENTERED = re.compile(r'^<span class="not_reg">Raum betreten: <b>(?P<room>[^<]*)</b></span>$', _FLAGS)
+_WHO = re.compile(
+    r'^<span class="not_reg"><b><u>[^<]*</u></b> \(\d+\): .*<font color="red">Info: <b>fett=Administrator</b>', _FLAGS
+)
+_WHO_USER = re.compile(r"<span onclick=\"fluester\('(?P<user>[^']*)'\)\">(?P<shown>.*?)</span>", _FLAGS)
 
 _SMILEY = re.compile(r"<span onclick=\"javascript: repClick\('(?P<code>[^']*)'\)\"[^>]*>.*?</span>", _FLAGS)
 _BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
@@ -259,6 +272,13 @@ def _parse(line: str) -> Event:
         return TimeoutWarning()
     if (room := _ROOM_ENTERED.match(body)) is not None:
         return RoomEntered(html.unescape(room.group("room")))
+    if _WHO.match(body) is not None:
+        listed = [(html.unescape(m.group("user")), m.group("shown").lower()) for m in _WHO_USER.finditer(body)]
+        return WhoList(
+            tuple(user for user, _ in listed),
+            tuple(user for user, shown in listed if shown.startswith("<b>")),
+            tuple(user for user, shown in listed if shown.startswith("<i>")),
+        )
 
     time = _TIME.match(body)
     if time is None:

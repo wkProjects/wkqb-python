@@ -1,7 +1,8 @@
 """The queue of chat messages the bot sends, paced for the flood protection of Webkicks.
 
 Normal accounts are warned when the 4th message follows three gaps of 1.5 s or less, and kicked at
-the third warning (see docs/webkicks-protocol.md). The outbox keeps INTERVAL between two messages.
+the third warning (see docs/webkicks-protocol.md). The outbox keeps INTERVAL between two messages,
+unless `paced` is turned off: chat admins aren't warned, so a bot that is one sends without waiting.
 It outlives the chat sessions: messages queued while the bot reconnects are sent afterwards, unless
 they waited longer than MAX_AGE (a greeting minutes later would be odd). Chat texts are only logged
 at DEBUG (see the privacy policy of wkqb.de).
@@ -75,6 +76,8 @@ class Outbox:
         self._empty = asyncio.Event()
         self._empty.set()
         self._last_sent = float("-inf")
+        self.paced = True
+        """Whether the interval is kept; the bot turns it off when it is a chat admin"""
 
     def put(self, *texts: str) -> None:
         """Queues chat lines; empty ones are skipped."""
@@ -118,7 +121,7 @@ class Outbox:
         while True:
             await self._waiting.wait()
             pause = self._last_sent + self._interval - time.monotonic()
-            if pause > 0:
+            if self.paced and pause > 0:
                 await asyncio.sleep(pause)
             if not self._queue:
                 self._check_empty()

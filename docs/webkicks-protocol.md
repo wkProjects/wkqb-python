@@ -75,8 +75,15 @@ more get the account kicked, which locks it until an admin unkicks it. Measured 
 
 So the 4th message after three gaps of 1.5 s or less is warned, gaps of 2 s are fine (or: fewer than 4 messages
 within about 6 s). The counter was back at 1 five minutes after a warning. A bot that isn't a chat admin must keep
-at least 2.5 s between its messages, also for multi-line answers. Whether chat admins and moderators are exempt is
-not known yet.
+at least 2.5 s between its messages, also for multi-line answers. Chat admins get no flood warnings (according to
+the chat admin), so the bot sends without pauses while `/w` shows it bold; moderators are not known to be exempt.
+
+### Chat rights
+
+Giving and taking away rights is announced as Chat-Bot notices, recorded on 2026-11-28 (`(by …)` is who did it):
+`Neuer Administrator: N.`, `N bekommt den Administrator-Status entzogen.`, `Neuer Moderator: N.` and
+`N bekommt den Moderator-Status entzogen.` They take effect without a new login: the next `/w` shows the change.
+The bot sends `/w` after each login and after every Chat-Bot notice that names it.
 
 ## Stream
 
@@ -119,7 +126,7 @@ the expected events.
 | room switch, seen in the old room | like a logout, plus `<span class="not_reg"> (nach <b>Smalltalk</b>)</span>` |
 | room switch, seen in the new room | like a login, but without `<login …/>`, plus `<span class="not_reg"> (von <b>Hauptchat</b>)</span>` |
 | room switch, own | `<span class="not_reg">Raum betreten: <b>Smalltalk</b></span>` (no time), after scripts that reload the room and online list frames (`channel.cgi?…&pass=<sid>&job=ROOM`) |
-| `/w` | `<span class="not_reg"><b><u>ROOM</u></b> (3): <span onclick="fluester('anna')"><b>anna</b></span>, …</span><br><font color="red">Info: <b>fett=Administrator</b>, <i>kursiv=Moderator</i>, (G)=Gast</font>` (no time) |
+| `/w` | `<span class="not_reg"><b><u>ROOM</u></b> (3): <span onclick="fluester('anna')"><b>anna</b></span>, <span onclick="fluester('bert')"><i>bert</i></span>, <span onclick="fluester('cem')">cem</span></span><br>` for each room with users, then `<font color="red">Info: <b>fett=Administrator</b>, <i>kursiv=Moderator</i>, (G)=Gast</font>` (no time, only for us): anna is a chat admin, bert a moderator |
 
 ### Text
 
@@ -156,6 +163,6 @@ gives the Chat-Bot-PM `Der Channel <b>ROOM</b> existiert nicht. Vertippt?`.
 
 ## Not observed yet
 
-- Kicks, gags, `/cls`, messages of chat admins (HTML), flood protection for chat admins/moderators.
+- Kicks, gags, `/cls`, messages of chat admins (HTML), flood protection for moderators.
 - Whispers to a bot by a guest, messages of a bot that is a chat admin.
 - The rate limit for normal accounts.

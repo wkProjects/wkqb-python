@@ -25,6 +25,8 @@ from wkqb import VERSION, cron
 from wkqb.config import Config, ConfigError, GuestMode, Pattern, WhisperMode
 from wkqb.events import (
     Back,
+    ChatBot,
+    ChatBotPM,
     Event,
     FloodWarning,
     Login,
@@ -35,6 +37,7 @@ from wkqb.events import (
     SystemMessage,
     Unparsed,
     Whisper,
+    WhoList,
 )
 from wkqb.games import Game, Hangman, HotPotato, Quiz, Timebomb, Wordmix, quiz_menu
 from wkqb.outbox import Outbox, fit
@@ -139,7 +142,8 @@ class Bot:
         self._calendar = [(cron.Schedule(entry.schedule, now), entry.message) for entry in config.calendar]
 
     def connected(self) -> None:
-        """The chat stream runs; the first time, the bot says hello."""
+        """The chat stream runs: /w shows whether the bot is a chat admin; the first time, it says hello."""
+        self.say("/w")
         if not self._greeted_once:
             self._greeted_once = True
             suffix = f"(wkQB {VERSION}, https://wkqb.de)"
@@ -177,12 +181,23 @@ class Bot:
                 self._guests.discard(user.casefold())
             case FloodWarning(user=user, number=number) if self._is_me(user):
                 logger.warning("Webkicks hat den Bot wegen Flooding verwarnt (%d. Verwarnung)", number)
+            case ChatBot(text=text) | ChatBotPM(text=text) if _contains_word(text, self.name):
+                # e.g. "Neuer Moderator: …": the bot's rights may have changed, /w tells
+                self.say("/w")
+            case WhoList(users=users, admins=admins) if any(self._is_me(user) for user in users):
+                self._chat_admin(any(self._is_me(user) for user in admins))
             case SystemMessage(text=text):
                 logger.info("System-Meldung: %s", text)
             case Unparsed(line=line):
                 logger.debug("Unbekannte Zeile: %s", line)
             case _:
                 pass
+
+    def _chat_admin(self, admin: bool) -> None:
+        """Chat admins get no flood warnings, so their messages need no pauses."""
+        if self.outbox.paced == admin:
+            self.outbox.paced = not admin
+            logger.info("Chat-Admin: Nachrichten ohne Pause" if admin else "Kein Chat-Admin: Nachrichten mit Pause")
 
     def level(self, user: str, guest: bool = False) -> Level:
         name = user.casefold()

@@ -77,6 +77,16 @@ async def test_answers_and_stops_on_a_signal(fake: FakeWebkicks, runner_factory:
     assert fake.messages[1:] == ["Pong!", "/f Dora Pong!", "/exit"]
 
 
+async def test_sends_without_pauses_as_chat_admin(fake: FakeWebkicks, runner_factory: Callable[..., Runner]) -> None:
+    fake.chat_admins = {"testbot"}
+    async with running(runner_factory(send_interval=1.0)):
+        await chat_started(fake)
+        await until(lambda: fake.messages == ["Bin da! (wkQB 6.0, https://wkqb.de)"])
+        fake.push(message("Dora", "!ping") * 3)
+        await until(lambda: len(fake.messages) == 4, within=0.5)  # paced, they would take 3 s
+    assert fake.sent[0] == ("TestBot", "/w")
+
+
 async def test_logs_in_again_when_the_stream_ends(fake: FakeWebkicks, runner_factory: Callable[..., Runner]) -> None:
     async with running(runner_factory()) as bot:
         await chat_started(fake)

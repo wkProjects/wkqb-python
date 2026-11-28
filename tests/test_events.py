@@ -32,7 +32,8 @@ def recorded() -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize("case", recorded(), ids=lambda case: f"{case['event']}-{case['line'][40:80]}")
 def test_recorded_lines(case: dict[str, Any]) -> None:
-    expected: Event = getattr(events, case["event"])(**case["fields"])
+    fields = {key: tuple(value) if isinstance(value, list) else value for key, value in case["fields"].items()}
+    expected: Event = getattr(events, case["event"])(**fields)
     assert parse_line(case["line"]) == expected
 
 

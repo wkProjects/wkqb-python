@@ -48,6 +48,18 @@ def logout(user: str) -> str:
     )
 
 
+def who(users: dict[str, str]) -> str:
+    """The answer to /w; users maps names to "" (normal), "b" (chat admin) or "i" (moderator)."""
+    listed = ", ".join(
+        f"<span onclick=\"fluester('{user}')\">{f'<{tag}>{user}</{tag}>' if tag else user}</span>"
+        for user, tag in users.items()
+    )
+    return _ROW.format(
+        f'<span class="not_reg"><b><u>Hauptchat</u></b> ({len(users)}): {listed}</span><br>'
+        '<font color="red">Info: <b>fett=Administrator</b>, <i>kursiv=Moderator</i>, (G)=Gast</font>'
+    )
+
+
 @dataclass
 class Account:
     password: str
@@ -68,6 +80,8 @@ class FakeWebkicks:
     """Paths of the keep-alive requests"""
     sent: list[tuple[str, str]] = field(default_factory=list)
     """(user, message) of the chat messages"""
+    chat_admins: set[str] = field(default_factory=set)
+    """Lower-case names of the accounts that are chat admins (bold in /w)"""
     fail: dict[str, int] = field(default_factory=dict)
     """Status to answer with, by step ("sid", "login", "frame", "stream", "tok", "send"); used once"""
     disconnect: set[str] = field(default_factory=set)
@@ -101,8 +115,8 @@ class FakeWebkicks:
 
     @property
     def messages(self) -> list[str]:
-        """The texts sent to the chat"""
-        return [message for _, message in self.sent]
+        """The texts sent to the chat, without the /w after each login"""
+        return [message for _, message in self.sent if message != "/w"]
 
     async def _ignored(self, request: web.Request) -> web.Response:
         """wkqb-web's ignore list: add=NAME or remove=NAME, answers with the new list"""
@@ -297,6 +311,8 @@ class FakeWebkicks:
                 text="<html><title>Fehler</title><body>Fehler: fs54SdFsA.</body></html>", content_type="text/html"
             )
         self.sent.append((user, message))
+        if message == "/w":
+            self.push(who({name: "b" if name in self.chat_admins else "" for name in sorted(self.online)}))
         if message == "/exit":
             self.online.discard(user.lower())
             return web.Response(text="<i>bye, <b>" + user + "</b></i>", content_type="text/html")

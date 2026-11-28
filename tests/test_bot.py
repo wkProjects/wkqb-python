@@ -10,7 +10,19 @@ import pytest
 from wkqb.bot import Bot, Level
 from wkqb.config import CalendarEntry, Config, ConfigError, GuestMode, parse
 from wkqb.cron import TIMEZONE
-from wkqb.events import Back, FloodWarning, Login, Logout, Message, RoomEnter, SystemMessage, Unparsed, Whisper
+from wkqb.events import (
+    Back,
+    ChatBot,
+    FloodWarning,
+    Login,
+    Logout,
+    Message,
+    RoomEnter,
+    SystemMessage,
+    Unparsed,
+    Whisper,
+    WhoList,
+)
 from wkqb.games import POTATO_SIGNUP, POTATO_THROW_TIME, HotPotato, Timebomb
 from wkqb.outbox import Outbox
 from wkqb.points import PointsDisabled, PointsError, Standing
@@ -65,7 +77,27 @@ async def test_says_hello_once() -> None:
     bot, _, _ = make()
     bot.connected()
     bot.connected()  # after a reconnect
-    assert said(bot) == ["Bin da! (wkQB 6.0, https://wkqb.de)"]
+    assert said(bot) == ["/w", "Bin da! (wkQB 6.0, https://wkqb.de)", "/w"]
+
+
+async def test_no_pauses_as_chat_admin() -> None:
+    bot, _, _ = make()
+    assert bot.outbox.paced  # until /w tells
+    await bot.handle(WhoList(("Anna", "WKQB"), ("Anna", "WKQB"), ()))
+    assert not bot.outbox.paced
+    await bot.handle(WhoList(("Anna",), ("Anna",), ()))  # not listed: no change
+    assert not bot.outbox.paced
+    await bot.handle(WhoList(("Anna", "wkQB"), ("Anna",), ("wkQB",)))  # moderators are warned
+    assert bot.outbox.paced
+
+
+async def test_chat_bot_notices_about_the_bot_check_its_rights() -> None:
+    bot, _, _ = make()
+    # as recorded: given and taken away without a new login, the bold in /w changes at once
+    await bot.handle(ChatBot("Anna", False, "12:34", "Neuer Administrator: Tracer.", "Anna"))
+    await bot.handle(ChatBot("Anna", False, "12:34", "Neuer Administrator: wkQB.", "Anna"))
+    await bot.handle(ChatBot("Anna", False, "12:34", "wkQB bekommt den Administrator-Status entzogen.", "Anna"))
+    assert said(bot) == ["/w", "/w"]
 
 
 @pytest.mark.parametrize(
@@ -1109,7 +1141,7 @@ async def test_toplist_fits_into_one_message() -> None:
 async def test_long_jointext_keeps_the_version() -> None:
     bot, _, _ = make(replace(CONFIG, jointext="Hallo " * 200))
     bot.connected()
-    [line] = said(bot)
+    [_, line] = said(bot)
     assert line.endswith("… (wkQB 6.0, https://wkqb.de)") and len(line.encode()) <= MAX_MESSAGE_BYTES
 
 
