@@ -74,8 +74,8 @@ class WordGame:
     show_solution: bool = False
     words: Sequence[str] = ()
     picture: str | None = None
-    """Hangman: the picture for the used tries, "{n}" is their number (0-10), e.g. ':hangman{n}' or an <img>
-    tag; None for text only"""
+    """Hangman: the picture for the used tries, "{n}" is their number (1-10), e.g. ':hangman{n}' or an <img>
+    tag, sent as a message of its own after each failed try; None for text only"""
     hint: bool = False
     """Wordmix: give hints"""
 

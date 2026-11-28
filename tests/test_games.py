@@ -207,19 +207,20 @@ def test_command_sign_in_the_texts() -> None:
 def test_hangman_pictures() -> None:
     url = '<img src="https://wkqb.de/hangman/gerade/ff6600/hm{n}.gif">'
     game = Hangman(["Katze"], True, now=0, rng=rng(), picture=url)
-    assert game.start()[0].endswith('(5 Zeichen) <img src="https://wkqb.de/hangman/gerade/ff6600/hm0.gif">')
+    assert game.start()[0].endswith("(5 Zeichen)")  # no picture yet
     assert game.guess("anna", "k", 1) == ["anna, der Buchstabe K kommt vor: K _ _ _ _"]  # no new picture
-    assert game.guess("anna", "x", 2)[1].endswith(
-        'Verbleibende Versuche: 9 <img src="https://wkqb.de/hangman/gerade/ff6600/hm1.gif">'
-    )
+    assert game.guess("anna", "x", 2)[1:] == [
+        "Verbleibende Versuche: 9",
+        '<img src="https://wkqb.de/hangman/gerade/ff6600/hm1.gif">',
+    ]
 
 
 def test_hangman_smileys_and_the_last_picture() -> None:
     game = Hangman(["Katze"], False, now=0, rng=rng(), picture=":hangman{n}")
-    assert game.start()[0].endswith("(5 Zeichen) :hangman0")
+    assert game.start()[0].endswith("(5 Zeichen)")
     for i, word in enumerate(["Hund", "Maus", "Igel"]):
         game.guess("anna", word, i)
-    assert game.guess("anna", "Wurm", 4)[1] == "Leider sind alle Versuche aufgebraucht :-( :hangman10"
+    assert game.guess("anna", "Wurm", 4)[1:] == ["Leider sind alle Versuche aufgebraucht :-(", ":hangman10"]
 
 
 class TestWordmixHints:

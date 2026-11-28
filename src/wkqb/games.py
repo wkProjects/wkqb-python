@@ -147,7 +147,7 @@ class Hangman(Game):
 
     def start(self) -> list[str]:
         return [
-            f"Hangman gestartet! Gesucht: {self.pattern()} ({len(self.word)} Zeichen){self._picture()}",
+            f"Hangman gestartet! Gesucht: {self.pattern()} ({len(self.word)} Zeichen)",
             f"Ratet einen Buchstaben mit <b>{_e(self.sign)}hangman BUCHSTABE</b>. "
             f"Lösen könnt ihr mit <b>{_e(self.sign)}hangman LÖSUNG</b>. "
             f"Ihr habt <b>{HANGMAN_TRIES}</b> Versuche. Viel Erfolg!",
@@ -186,10 +186,12 @@ class Hangman(Game):
 
         if self.remaining <= 0:
             self.running = False
-            answer.append(f"Leider sind alle Versuche aufgebraucht :-({self._picture()}")
+            answer.append("Leider sind alle Versuche aufgebraucht :-(")
+            answer += self._picture()
             answer += self._solution()
         else:
-            answer.append(f"Verbleibende Versuche: {self.remaining}{self._picture()}")
+            answer.append(f"Verbleibende Versuche: {self.remaining}")
+            answer += self._picture()
         return answer
 
     def timeout(self, now: float) -> list[str]:
@@ -199,12 +201,12 @@ class Hangman(Game):
     def _solution(self) -> list[str]:
         return [f"Die richtige Lösung war: {self.word}"] if self.show_solution else []
 
-    def _picture(self) -> str:
-        """The gallows for the used tries, after a space."""
+    def _picture(self) -> list[str]:
+        """The gallows for the used tries, as a message of its own (as the old bot)."""
         if self.picture is None:
-            return ""
+            return []
         used = min(HANGMAN_TRIES, HANGMAN_TRIES - self.remaining)
-        return " " + self.picture.replace("{n}", str(used))
+        return [self.picture.replace("{n}", str(used))]
 
 
 def _display(ch: str) -> str:

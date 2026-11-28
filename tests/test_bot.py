@@ -751,9 +751,11 @@ async def test_hangman_pictures_and_wordmix_hints_from_the_settings() -> None:
     }
     bot, clock, _ = make(configured(**settings))
     await bot.handle(msg("Emil", "!hangman"))
+    said(bot)
+    await bot.handle(msg("Emil", "!hangman x"))
+    assert said(bot)[-1] == '<img src="https://x/hm1.gif">'
     await bot.handle(msg("Emil", "!wordmix"))
-    lines = said(bot)
-    assert lines[0].endswith('<img src="https://x/hm0.gif">')
+    said(bot)
     clock.now += timedelta(seconds=150)
     bot.tick()
     assert "Tipp: <b>k _ _ _ e</b>" in said(bot)
