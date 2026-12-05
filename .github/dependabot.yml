@@ -11,6 +11,21 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      # Type stubs follow their package's versions; mypy needs both updated together
+      croniter:
+        patterns:
+          - "croniter"
+          - "types-croniter"
+      regex:
+        patterns:
+          - "regex"
+          - "types-regex"
+      # pytest-asyncio follows pytest's releases
+      pytest:
+        patterns:
+          - "pytest"
+          - "pytest-asyncio"
 
   - package-ecosystem: "docker"
     directory: "/"
@@ -29,3 +44,7 @@ updates:
       codeql:
         patterns:
           - "github/codeql-action*"
+      # Docker's build actions (metadata, buildx, login, build-push) in one PR
+      docker:
+        patterns:
+          - "docker/*"
