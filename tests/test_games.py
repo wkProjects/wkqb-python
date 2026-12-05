@@ -215,7 +215,7 @@ def test_hangman_pictures() -> None:
     ]
 
 
-def test_hangman_smileys_and_the_last_picture() -> None:
+def test_hangman_smilies_and_the_last_picture() -> None:
     game = Hangman(["Katze"], False, now=0, rng=rng(), picture=":hangman{n}")
     assert game.start()[0].endswith("(5 Zeichen)")
     for i, word in enumerate(["Hund", "Maus", "Igel"]):

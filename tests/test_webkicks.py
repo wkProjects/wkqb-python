@@ -86,7 +86,14 @@ async def test_relative_stream_url(
 
 async def test_wrong_password(session: aiohttp.ClientSession, chat: ChatUrl) -> None:
     client = Webkicks(session, chat, Credentials("TestBot", "falsch"))
-    with pytest.raises(WebkicksError, match="no sid"):
+    with pytest.raises(WebkicksError, match=r"no sid \(wrong credentials\)"):
+        await client.fetch_sid()
+    assert client.sid is None
+
+
+async def test_unknown_chat(session: aiohttp.ClientSession, chat: ChatUrl, credentials: Credentials) -> None:
+    client = Webkicks(session, ChatUrl(chat.server, "gibtsnicht"), credentials)
+    with pytest.raises(WebkicksError, match=r"no sid \(Chat existiert nicht\.\)"):
         await client.fetch_sid()
     assert client.sid is None
 

@@ -102,6 +102,7 @@ class FakeWebkicks:
     def app(self) -> web.Application:
         app = web.Application()
         app.router.add_post(f"/{CID}/api", self._api)
+        app.router.add_post("/{cid}/api", self._unknown_chat_api)
         app.router.add_post(f"/{CID}/", self._login)
         app.router.add_get(f"/{CID}/chatstream/{{user}}/{{sid}}/start", self._frame)
         app.router.add_get(f"/{CID}/chatstream/{{user}}/{{token}}/stream", self._stream)
@@ -238,6 +239,14 @@ class FakeWebkicks:
         if form.get("job") != "get_sid" or form.get("cid") != CID or account is None:
             return web.json_response({"error": "wrong credentials"})
         return web.json_response({"sid": account.sid})
+
+    async def _unknown_chat_api(self, request: web.Request) -> web.Response:
+        """As recorded on Webkicks (2026-12-05): XML in ISO-8859-1, HTTP 200"""
+        body = (
+            '<?xml version="1.0" encoding="ISO-8859-1" standalone="yes"?>\n<wkerror>\n'
+            "     <errorstring>Chat existiert nicht.</errorstring>\n</wkerror>\n"
+        )
+        return web.Response(body=body.encode("latin-1"), content_type="text/xml", charset="ISO-8859-1")
 
     async def _login(self, request: web.Request) -> web.Response:
         form = await request.post()

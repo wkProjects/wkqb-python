@@ -5,6 +5,7 @@ timeout, and every exchange can be passed to a trace hook (see wkqb.tracer). Tra
 contains the password or the session id.
 """
 
+import html
 import json
 import re
 import time
@@ -32,6 +33,8 @@ _STREAM_TOKEN = re.compile(r"/chatstream/[^/]+/([^/]+)/stream")
 _SEND_NOT_LOGGED_IN = "Bitte neu einloggen"
 #: Other refusals, e.g. "Fehler: fs54SdFsA." for a message that is too long
 _SEND_ERROR = re.compile(r"Fehler:\s*([^<]*)")
+#: Some API errors come as XML, e.g. <wkerror><errorstring>Chat existiert nicht.</errorstring></wkerror>
+_API_XML_ERROR = re.compile(r"<wkerror>.*?<errorstring>(.*?)</errorstring>", re.DOTALL)
 #: The longest message field chat.cgi accepts, in UTF-8 bytes (a whisper's "/f NAME " included); longer
 #: messages are refused (measured 2026-11-28, see docs/webkicks-protocol.md)
 MAX_MESSAGE_BYTES = 820
@@ -106,6 +109,7 @@ class Webkicks:
     async def fetch_sid(self) -> str:
         """Asks the chat API for the session id of the account."""
         self.sid = None
+        self._sid_error: str | None = None
         await self._request(
             "POST",
             f"{self.chat.url}/api",
@@ -119,17 +123,25 @@ class Webkicks:
             on_body=self._take_sid,
         )
         if self.sid is None:
-            raise WebkicksError("get_sid: the answer has no sid")
+            # e.g. "Falsche Zugangsdaten." (JSON) or "Chat existiert nicht." (XML)
+            reason = f" ({self._sid_error})" if self._sid_error else ""
+            raise WebkicksError(f"get_sid: the answer has no sid{reason}")
         return self.sid
 
     def _take_sid(self, body: str) -> None:
         try:
             answer = json.loads(body)
         except ValueError:
+            if (error := _API_XML_ERROR.search(body)) is not None:
+                self._sid_error = html.unescape(error.group(1)).strip()
             return
-        sid = answer.get("sid") if isinstance(answer, dict) else None
+        if not isinstance(answer, dict):
+            return
+        sid, error = answer.get("sid"), answer.get("error")
         if isinstance(sid, str) and sid:
             self.sid = sid
+        elif isinstance(error, str):
+            self._sid_error = error.strip()
 
     async def login(self) -> None:
         """Logs the account into the chat, like the login form."""
