@@ -27,12 +27,12 @@ updates:
           - "pytest"
           - "pytest-asyncio"
 
-  - package-ecosystem: "docker"
+  # The base images in the Dockerfile (pinned by digest). No cooldown: new digests of the same tag are mostly
+  # (Alpine/Python) security updates, and every bot pod pulls the image on start, so they should arrive right away
+  - package-ecosystem: "docker" # zizmor: ignore[dependabot-cooldown]
     directory: "/"
     schedule:
-      interval: "weekly"
-    cooldown:
-      default-days: 7
+      interval: "daily"
 
   - package-ecosystem: "github-actions"
     directory: "/"

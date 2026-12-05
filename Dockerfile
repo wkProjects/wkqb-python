@@ -1,6 +1,12 @@
+# The base images are pinned by digest, so a rebuild under the same tag (Alpine/Python security updates) arrives as a
+# Dependabot pull request instead of silently changing the published bot image.
+
+# A stage of its own, so Dependabot updates uv like the Python image
+FROM ghcr.io/astral-sh/uv:0.12@sha256:3af4716e991d6956a41e573eab705d0ee08500cd829ed30293eb8472f372c65a AS uv
+
 # Build: the locked dependencies and the bot, installed into /app/.venv
-FROM python:3.15-alpine AS build
-COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /bin/uv
+FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS build
+COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -9,8 +15,8 @@ COPY README.md ./
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
-# Runtime: Python and the virtualenv only (same base image, so the venv's python link fits)
-FROM python:3.15-alpine
+# Runtime: Python and the virtualenv only (same base image and digest as the build stage, so the venv's python link fits)
+FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
 # The base image has no bytecode for the standard library, and as nobody the bot can't write it, so it would
 # compile it on every start: ~35 s instead of ~10 s under the pod's CPU limit (75m)
 RUN apk add --no-cache tini \
