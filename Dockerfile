@@ -2,7 +2,7 @@
 # Dependabot pull request instead of silently changing the published bot image.
 
 # A stage of its own, so Dependabot updates uv like the Python image
-FROM ghcr.io/astral-sh/uv:0.12@sha256:3af4716e991d6956a41e573eab705d0ee08500cd829ed30293eb8472f372c65a AS uv
+FROM ghcr.io/astral-sh/uv:0.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # Build: the locked dependencies and the bot, installed into /app/.venv
 FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS build
