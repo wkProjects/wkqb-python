@@ -102,6 +102,13 @@ The name is in `title="…"` and in `fluester('…')`. The visible name can be s
 the suffix. Only logins and messages show the suffix: logouts and whispers of guests look like those of
 registered users.
 
+A name is one identity (Webkicks rules, confirmed by the maintainer in December 2026): guests can't use the name of
+a registered user, registered users can't change their name, and names differ by more than case ("Anna" and "anna"
+can't both exist). So the bot's roles can go by the case-folded name, also for whispers, which don't show whether a
+guest sent them. But the name of a deleted account can be registered again, by anyone: the new account then gets the
+bot roles still configured for the name. The stream shows nothing that tells the two apart, so only the bot's
+admins can prevent that, by removing names that no longer belong to the person they meant.
+
 `wkqb.events.parse_line()` turns the lines into events; `tests/fixtures/lines-*.jsonl` holds recorded lines with
 the expected events.
 
