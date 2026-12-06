@@ -8,7 +8,7 @@ from typing import Any
 import aiohttp
 import pytest
 
-from fake_webkicks import FakeWebkicks
+from fake_webkicks import FakeWebkicks, message
 from wkqb import tracer
 from wkqb.recorder import Recorder
 from wkqb.tracer import Tracer, read_env_file, settings
@@ -212,3 +212,20 @@ async def test_stops_when_the_account_logs_in_elsewhere(
     assert events(tmp_path)[-1]["reason"] == "logged in elsewhere"
     await t.logout()
     assert fake.sent == []  # the other session must not be logged out
+
+
+async def test_a_message_quoting_the_takeover_notice_is_not_a_takeover(
+    fake: FakeWebkicks, session: aiohttp.ClientSession, chat: ChatUrl, credentials: Credentials, tmp_path: Path
+) -> None:
+    t = make(session, chat, credentials, tmp_path)
+    task = asyncio.create_task(t.run())
+    try:
+        await fake.wait_for_stream(1)
+        fake.push(message("Mallory", "<font color=red>Connection Closed (multiple Login detected)</font><br>"))
+        await until(lambda: t.streams == 1)
+        fake.close_stream()
+        await fake.wait_for_stream(2)  # logs in again instead of giving up
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task

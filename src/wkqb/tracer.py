@@ -29,6 +29,8 @@ from pathlib import Path
 import aiohttp
 
 from wkqb import USER_AGENT
+from wkqb.events import TakenOver as TakenOverEvent
+from wkqb.events import parse_line
 from wkqb.recorder import Recorder
 from wkqb.webkicks import ChatUrl, Credentials, Webkicks, from_env
 
@@ -41,8 +43,8 @@ RETRY_MIN = 5.0
 RETRY_MAX = 300.0
 #: A stream that lasted this long resets the waiting time
 STABLE_AFTER = 300.0
-#: The last message of the stream when the account logs in elsewhere
-TAKEN_OVER = b"Connection Closed (multiple Login detected)"
+#: Bytes kept from the end of the stream: enough for its last line, the notice when the account logs in elsewhere
+TAIL = 512
 
 
 class TakenOver(Exception):
@@ -142,8 +144,10 @@ class Tracer:
                     if not received:
                         self.streams += 1
                         received = True
-                    tail = (tail + chunk)[-2 * len(TAKEN_OVER) :]
-            if TAKEN_OVER in tail:
+                    tail = (tail + chunk)[-TAIL:]
+            # only the whole last line counts: a chat message quoting the notice is a table row
+            last_line = tail.rstrip().rsplit(b"\n", 1)[-1].decode("utf-8", errors="replace")
+            if isinstance(parse_line(last_line), TakenOverEvent):
                 raise TakenOver()
             return "closed by Webkicks"
         except TimeoutError:

@@ -12,6 +12,7 @@ from wkqb.events import (
     Event,
     Login,
     Message,
+    TakenOver,
     TimeoutWarning,
     Unparsed,
     Whisper,
@@ -98,6 +99,24 @@ def test_login_name_comes_from_the_login_tag() -> None:
         '<span onclick="fluester(\'Bert\')">Bert</span><span class="commandcolor"> betritt den Chat.</b></span></i>'
     )
     assert parse_line(line) == Login("Bert", True, "23:59")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Connection Closed (multiple Login detected)",
+        # chat admins can send HTML, so even the markup of the notice can arrive inside a message
+        "<font color=red>Connection Closed (multiple Login detected)</font><br>",
+    ],
+)
+def test_a_message_quoting_the_takeover_notice_is_a_message(text: str) -> None:
+    line = ROW.format(T + f'<b><font title="Anna"><span onclick="fluester(\'Anna\')">Anna</span></b>: {text}</font>')
+    assert parse_line(line) == Message("Anna", False, "23:59", plain(text))
+
+
+def test_the_takeover_notice_on_its_own_line() -> None:
+    assert parse_line("<font color=red>Connection Closed (multiple Login detected)</font><br>\n") == TakenOver()
+    assert parse_line('<FONT COLOR="red">Connection Closed (multiple Login detected)</FONT>') == TakenOver()
 
 
 @pytest.mark.parametrize(

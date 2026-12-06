@@ -179,6 +179,11 @@ class WhoList(Event):
 
 
 _FLAGS = re.IGNORECASE | re.DOTALL
+# The whole line: chat lines are table rows, so a message quoting the notice (chat admins can even send the
+# markup) never matches and can't end the bot
+_TAKEN_OVER = re.compile(
+    r'<font color="?red"?>Connection Closed \(multiple Login detected\)</font>(?:<br\s*/?>)?', _FLAGS
+)
 _ROW = re.compile(r"^<table border=0><tr><td valign=bottom>(?P<body>.*?)</td></tr></table>$", _FLAGS)
 _TIME = re.compile(r"^<font size=-2>\((?P<time>\d\d:\d\d)\)</font> ", _FLAGS)
 _TITLE = re.compile(r'<font title="(?P<title>[^"]*)">', _FLAGS)
@@ -259,7 +264,7 @@ def _parse(line: str) -> Event:
         return ChatStarted()
     if line == '<div id="soundcontainer"></div>':
         return KeepAlive()  # follows the start, a placeholder for the login sound; nothing to do
-    if "Connection Closed (multiple Login detected)" in line:
+    if _TAKEN_OVER.fullmatch(line) is not None:
         return TakenOver()
 
     row = _ROW.match(line)

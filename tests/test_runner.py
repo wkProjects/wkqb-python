@@ -151,6 +151,17 @@ async def test_stops_when_the_account_logs_in_elsewhere(
     assert "/exit" not in fake.messages  # that would log out the other session
 
 
+async def test_a_message_quoting_the_takeover_notice_does_not_stop_the_bot(
+    fake: FakeWebkicks, runner_factory: Callable[..., Runner]
+) -> None:
+    async with running(runner_factory()) as bot:
+        await chat_started(fake)
+        fake.push(message("Mallory", "Connection Closed (multiple Login detected)"))
+        fake.push(message("Bert", "!ping"))
+        await until(lambda: "Pong!" in fake.messages)
+        assert bot.task is not None and not bot.task.done()
+
+
 async def test_quit(fake: FakeWebkicks, runner_factory: Callable[..., Runner]) -> None:
     async with running(runner_factory()) as bot:
         await chat_started(fake)
