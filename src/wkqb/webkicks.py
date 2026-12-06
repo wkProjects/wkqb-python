@@ -59,7 +59,7 @@ class ChatUrl:
     server: str
     """Scheme and host, e.g. https://server1.webkicks.de"""
     cid: str
-    """The chat's name in the URL"""
+    """The chat's name in the URL, in lower case: Webkicks creates chats in lower case, and that name is canonical"""
 
     @classmethod
     def parse(cls, url: str) -> ChatUrl:
@@ -67,7 +67,7 @@ class ChatUrl:
         cid = parts.path.strip("/")
         if parts.scheme not in ("http", "https") or not parts.netloc or not cid or "/" in cid:
             raise ValueError(f"invalid chat URL: {url!r}")
-        return cls(f"{parts.scheme}://{parts.netloc}", cid)
+        return cls(f"{parts.scheme}://{parts.netloc}", cid.lower())
 
     @property
     def url(self) -> str:
@@ -104,7 +104,7 @@ class Webkicks:
         self._trace = trace
         self.sid: str | None = None
         self.stream_token: str | None = None
-        """Like the sid, it gives access to the chat while its stream is open"""
+        """Not a secret (opening the stream frame's address again only gives a blank page), but traces leave it out"""
 
     async def fetch_sid(self) -> str:
         """Asks the chat API for the session id of the account."""

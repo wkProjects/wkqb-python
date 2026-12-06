@@ -18,6 +18,7 @@ def test_chat_url() -> None:
     assert chat == ChatUrl("https://server3.webkicks.de", "mychat")
     assert chat.url == "https://server3.webkicks.de/mychat"
     assert ChatUrl.parse(" https://server3.webkicks.de/mychat ") == chat
+    assert ChatUrl.parse("https://server3.webkicks.de/MyChat/") == chat
 
 
 @pytest.mark.parametrize(

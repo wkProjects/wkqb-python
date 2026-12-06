@@ -13,8 +13,9 @@ November 2026, with normal (non-team) accounts. Names in the examples are made u
    offer that; it can send `/join` instead). After 10 s the browser switches to `/<chat>/chatstream/<user>/<sid>/pullstart`
    ("Probmodus", a polling fallback) if the stream didn't work.
 3. `GET /<chat>/chatstream/<User>/<sid>/start` returns a meta refresh to the stream,
-   `https://serverN.webkicks.de/<chat>/chatstream/<user>/<token>/stream`. The token is new for every stream and,
-   like the sid, gives access to the chat while the stream is open.
+   `https://serverN.webkicks.de/<chat>/chatstream/<user>/<token>/stream`. The token is new for every stream. It
+   is not a secret (verified 2026-12-06): opening the address again only gives a blank white page and doesn't
+   affect the session. Scripts in the chat see it in their referrer, e.g. wkstats.de's counting script.
 4. The stream is a never-ending HTML page (gzip, chunked, UTF-8 although no charset header is sent).
 
 Only one session per account: a new login closes the old stream with
