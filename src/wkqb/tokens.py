@@ -9,6 +9,9 @@ Values are inserted in a single pass, so a value that contains a placeholder (e.
 "%USER%" or "R{a%OR%b}/R") is not replaced again. Values that come from the chat are HTML-escaped:
 the bot may be a chat admin, whose messages can contain HTML, and must not let others send markup
 through it. The configured texts themselves can contain HTML.
+
+Nor must they let others send chat commands: a text can be a command like "/kick %PARAM%", but only if
+it starts with the "/" itself. A "/" that a value brings to the start is sent as text (no_command()).
 """
 
 import html
@@ -18,6 +21,16 @@ from collections.abc import Mapping
 
 _CHOICE = re.compile(r"R\{(?P<options>.+?)\}/R", re.DOTALL)
 _PLACEHOLDER = re.compile(r"%(?P<name>[A-Za-z]+)%|\$(?P<group>\d)")
+
+
+def no_command(line: str) -> str:
+    """The line, so that Webkicks shows a "/" at its start instead of running the line as a command.
+
+    For lines that start with text from the chat; html.escape() leaves the "/" as it is. Webkicks passes
+    entities on unchanged (docs/webkicks-protocol.md), so "&#47;" is no command, but looks like "/".
+    """
+    text = line.lstrip()
+    return f"&#47;{text[1:]}" if text.startswith("/") else line
 
 
 def render(
@@ -49,4 +62,5 @@ def render(
             return str(rng.random())
         return names.get(name, match.group(0))
 
-    return _PLACEHOLDER.sub(replace, text)
+    rendered = _PLACEHOLDER.sub(replace, text)
+    return rendered if text.lstrip().startswith("/") else no_command(rendered)

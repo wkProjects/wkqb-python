@@ -1,6 +1,6 @@
 import random
 
-from wkqb.tokens import render
+from wkqb.tokens import no_command, render
 
 
 def test_values_in_any_case() -> None:
@@ -54,3 +54,21 @@ def test_regex_groups() -> None:
     assert render("Link von %USER%: $1 ($2, $3)", chat_values={"user": "anna"}, groups={1: "<a>", 2: "x"}) == (
         "Link von anna: &lt;a&gt; (x, $3)"
     )
+
+
+def test_only_the_template_can_start_a_chat_command() -> None:
+    values = {"param": "/kick anna", "leer": ""}
+    assert render("%PARAM%", chat_values=values) == "&#47;kick anna"
+    assert render(" %LEER% %PARAM%", chat_values=values) == "&#47;kick anna"
+    assert render("R{%PARAM%%OR%%PARAM%}/R", chat_values=values) == "&#47;kick anna"
+    assert render("$1", groups={1: "/exit"}) == "&#47;exit"
+    assert render("Nein: %PARAM%", chat_values=values) == "Nein: /kick anna"
+    # a configured command, also from a choice
+    assert render("/kick %PARAM%", chat_values={"param": "anna"}) == "/kick anna"
+    assert render("R{/me lacht%OR%/me lacht}/R") == "/me lacht"
+
+
+def test_no_command() -> None:
+    assert no_command("/exit") == "&#47;exit"
+    assert no_command("  /exit") == "&#47;exit"
+    assert no_command("1/2 und </b>") == "1/2 und </b>"

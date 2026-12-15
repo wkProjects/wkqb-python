@@ -6,6 +6,7 @@ injected random.Random. Texts are those of the old bot, except where it misbehav
 
 Names and guesses from the chat are HTML-escaped where they are repeated (the bot may be a chat
 admin, whose messages can contain HTML); words, questions and answers from the settings are not.
+No line starts with a guess: one like "/kick NAME" would be sent as a chat command.
 
 Points: a game asks `scores(user)` whether a player gets points (the points system is on and they
 aren't a guest), announces them in its lines and notes them in `awards`, which the bot collects and
@@ -401,7 +402,7 @@ class Quiz(Game):
         if not answer:
             return [self.current.question]
         if not _same(answer, self.current.answer):
-            return [f"{_e(answer)} ist leider falsch!"]
+            return [f"Das ist leider falsch: {_e(answer)}"]
         return self._correct(user, now)
 
     def check(self, user: str, text: str, now: float) -> list[str]:

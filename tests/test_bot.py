@@ -568,17 +568,51 @@ async def test_quiz() -> None:
     assert said(bot) == [
         "Ich habe folgende Quizze anzubieten: 1: Tiere (1 Fragen)",
         "Sende !quiz ID, um das gewünschte Quiz zu starten!",
-        "2 ist keine gültige ID.",
-        "&lt;b&gt; ist keine gültige ID.",
+        "Das ist keine gültige ID: 2",
+        "Das ist keine gültige ID: &lt;b&gt;",
     ]
     await bot.handle(msg("Emil", "!quiz 1"))
     assert said(bot) == ["Starte Quiz: Tiere", "Wie macht die Kuh?"]
     await bot.handle(msg("Emil", "!quiz mäh"))
     await bot.handle(msg("Dora", "!quiz muh"))
     answers = said(bot)
-    assert answers[0] == "mäh ist leider falsch!" and answers[1].endswith("Dora, Muh ist korrekt!")
+    assert answers[0] == "Das ist leider falsch: mäh" and answers[1].endswith("Dora, Muh ist korrekt!")
     assert answers[2] == "Das waren alle Fragen, das Quiz ist daher beendet! Dora hat mit 1 richtigen Antwort gewonnen!"
     assert bot.games == {}
+
+
+async def test_chat_texts_are_never_sent_as_commands() -> None:
+    """Only bot admins may send chat commands (!say), whatever rights the bot has in the chat."""
+    bot, _, _ = make(
+        configured(
+            **QUIZ,
+            commands={"list": [{"command": "echo", "reaction": ["%PARAM%"], "whisper_mode": 2, "min_level": 1}]},
+            pattern={
+                "list": [
+                    {"pattern": "^nochmal (.+)", "type": "regex", "reaction": ["$1"]},
+                    {"pattern": "papagei", "type": "text", "reaction": [" %SATZ%"]},
+                ]
+            },
+        )
+    )
+    attack = "/kick Dora"
+    for text in [f"!quiz {attack}", f"!echo {attack}", f"nochmal {attack}", f"{attack} papagei"]:
+        await bot.handle(msg("Emil", text))
+    for text in [f"!quiz {attack}", f"!echo {attack}"]:  # answered in public, although whispered
+        await bot.handle(Whisper("Emil", False, "12:34", text))
+    assert said(bot) == [
+        "Das ist keine gültige ID: /kick Dora",
+        "&#47;kick Dora",
+        "&#47;kick Dora",
+        "&#47;kick Dora papagei",
+        "Das ist keine gültige ID: /kick Dora",
+        "&#47;kick Dora",
+    ]
+    await bot.handle(msg("Emil", "!quiz 1"))
+    said(bot)
+    await bot.handle(msg("Emil", f"!quiz {attack}"))
+    await bot.handle(msg("Cem", "!unignore /exit"))
+    assert said(bot) == ["Das ist leider falsch: /kick Dora", "&#47;exit wird gar nicht ignoriert."]
 
 
 async def test_no_quiz() -> None:

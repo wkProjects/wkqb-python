@@ -151,6 +151,9 @@ Messages of normal users (not chat admins) may only contain a few tags; everythi
 - `size` is removed from `<font>`; a `<font>` without attributes left is escaped.
 - `"` and `'` become `&quot;` and `&#x27;`, which is why quoted attribute values never work.
 - `&`, entities typed by the user (`&auml;`, `&lt;`) and unclosed tags (`<b>offen`) arrive unchanged.
+- A message starting with `&#47;` instead of `/` is no command: it shows as text with a normal slash (confirmed in a
+  real chat on 2026-12-15). The bot relies on it when a line starts with text from the chat
+  (`wkqb.tokens.no_command()`).
 - Umlauts and emoji arrive as UTF-8.
 
 So the HTML of a bot that is no chat admin is limited the same way: wkQB's own `<b>` works, but custom commands

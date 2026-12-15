@@ -174,7 +174,7 @@ class TestQuiz:
         game = Quiz(QUIZZES[0], True, now=0, rng=rng())
         assert game.start() == ["Starte Quiz: Tiere", "Wie macht die Kuh?"]
         assert game.answer("anna", "", 1) == ["Wie macht die Kuh?"]
-        assert game.answer("anna", "Mäh", 1) == ["Mäh ist leider falsch!"]
+        assert game.answer("anna", "Mäh", 1) == ["Das ist leider falsch: Mäh"]
         [praise, question] = game.answer("bert", " muh ", 5)
         assert praise.endswith(" bert, Muh ist korrekt!") and question == "Wie macht die Katze?"
         assert game.deadline == 5 + QUIZ_QUESTION_TIME

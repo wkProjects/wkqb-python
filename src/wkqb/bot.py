@@ -7,7 +7,9 @@ HTML: texts the managers entered in the web interface (reactions, quotes, greeti
 are sent unchanged. If the bot is a chat admin, all of their HTML works; otherwise Webkicks keeps
 only its whitelist (docs/webkicks-protocol.md), and the bot doesn't try to convert anything.
 Everything that comes from the chat (parameters, names, matched text, guesses) is escaped, so
-nobody can send HTML through the bot, whatever rights it has in the chat.
+nobody can send HTML through the bot, whatever rights it has in the chat. The same goes for chat
+commands: escaping keeps a "/", so an answer must not start with text from the chat (or needs
+no_command()); else "!quiz /kick NAME" would make the bot send a /kick. Only !say may, for bot admins.
 """
 
 import asyncio
@@ -42,7 +44,7 @@ from wkqb.events import (
 from wkqb.games import Game, Hangman, HotPotato, Quiz, Timebomb, Wordmix, quiz_menu
 from wkqb.outbox import Outbox, fit
 from wkqb.points import MAX_CHANGE, NICK, Points, PointsDisabled, PointsError
-from wkqb.tokens import render
+from wkqb.tokens import no_command, render
 from wkqb.webkicks import MAX_MESSAGE_BYTES
 
 logger = logging.getLogger(__name__)
@@ -374,7 +376,7 @@ class Bot:
         if command.level < Level.MOD:
             return
         name = command.param.split()[0] if command.param else ""
-        shown = html.escape(name)
+        shown = no_command(html.escape(name))
         ignored = any(n.casefold() == name.casefold() for n in self.config.ignored)
         if not name:
             sign = html.escape(self.config.command_sign)
@@ -455,7 +457,7 @@ class Bot:
                 self.say(*quiz_menu(quizzes, self.config.command_sign))
                 return
             if not command.param.isdigit() or not 1 <= int(command.param) <= len(quizzes):
-                self.say(f"{html.escape(command.param)} ist keine gültige ID.")
+                self.say(f"Das ist keine gültige ID: {html.escape(command.param)}")
                 return
             if not self._may_start_games(command) or not self._cooled_down(command, "quiz", "Das nächste Quiz"):
                 return
