@@ -38,7 +38,9 @@ RETRY_MIN = 5.0
 RETRY_MAX = 300.0
 #: A session that lasted this long resets the waiting time
 STABLE_AFTER = 300.0
-GIVE_UP_AFTER = 1800.0
+#: Longer than the maintenance of a chat server (30 minutes and more, December 2026): after giving up, only
+#: wkqb-web can start the bot again, and it stops doing so after a few crashes or refused logins
+GIVE_UP_AFTER = 3 * 3600.0
 #: Time for the last messages after !quit
 QUIT_FLUSH = 30.0
 LOGOUT_TIMEOUT = 10.0
