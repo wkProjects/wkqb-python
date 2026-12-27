@@ -24,6 +24,11 @@ async def test_report(fake: FakeWebkicks, server: TestServer, session: aiohttp.C
     url = str(server.make_url("/api/stats.php?b_id=abcdef1234"))
     await report(session, url, {Kind.CUSTOM_COMMAND: 3, Kind.OTHER: 120})
     assert fake.stats == [{"custom_command": 3, "other": 120}]
+    assert fake.received == [None]  # nothing read yet: wkqb-web keeps what it knows
+    await report(session, url, {}, 61.9)
+    await report(session, url, {Kind.KI: 1}, 0.0)
+    assert fake.stats[1:] == [{}, {"ki": 1}]
+    assert fake.received[1:] == [61, 0]
 
 
 def test_kinds() -> None:

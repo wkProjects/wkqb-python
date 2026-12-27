@@ -6,7 +6,8 @@ sessions (the nightly maintenance, timeouts, network errors) are handled here by
 Chat lines are only logged at DEBUG (wkqb-web's debug mode, see its privacy policy).
 Exit code 1 means it gave up: no working chat session for GIVE_UP_AFTER, e.g. after a password
 change, so wkqb-web's check of the credentials decides about a restart.
-While it runs, it reports what the bot counted (wkqb.stats) to wkqb-web about once a minute.
+While it runs, it reports what the bot counted (wkqb.stats) to wkqb-web about once a minute, and with it how long
+ago the stream last delivered anything: wkqb-web's monitoring tells from that whether the bot still receives.
 """
 
 import asyncio
@@ -85,12 +86,17 @@ class Runner:
         self._stats_interval = stats_interval
         self._stats_failing = False
         """The last report didn't arrive (logged once, not every minute)"""
+        self._stats_refused = False
+        """The last report was refused (logged once, too)"""
         self.outbox = Outbox(interval=send_interval)
         self.bot: Bot | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         """Background work, referenced so it isn't garbage-collected"""
         self._last_chat = time.monotonic()
-        """When a stream last delivered the chat"""
+        """When a stream last delivered the chat, or when the bot started trying (for giving up)"""
+        self._received: float | None = None
+        """When a stream last delivered anything of the chat, also a keep-alive or the bot's own line; None
+        before the first. Reported to wkqb-web as the bot's sign of life (wkqb.stats)."""
 
     async def run(self, stop: asyncio.Event) -> int:
         """Runs until stop is set or the bot ends; returns the exit code."""
@@ -194,12 +200,12 @@ class Runner:
                         return End.TAKEN_OVER
                     if isinstance(event, ChatStarted):
                         chat_started = True
-                        self._last_chat = time.monotonic()
+                        self._last_chat = self._received = time.monotonic()
                         bot.connected()
                         continue
                     if not chat_started:
                         continue  # the HTML header
-                    self._last_chat = time.monotonic()
+                    self._last_chat = self._received = time.monotonic()
                     if logger.isEnabledFor(logging.DEBUG) and not isinstance(event, KeepAlive):
                         found = secrets(sid=client.sid, stream=client.stream_token)
                         logger.debug("< %s", redact(line, found))
@@ -248,7 +254,7 @@ class Runner:
                 logger.exception("Fehler bei geplanten Nachrichten")
 
     async def _stats(self, bot: Bot, ended: asyncio.Event) -> None:
-        """Reports the counts every stats_interval, and once more when the bot ends."""
+        """Reports the counts and the sign of life every stats_interval, and once more when the bot ends."""
         while True:
             last = await _wait(ended, self._stats_interval)
             try:
@@ -259,23 +265,28 @@ class Runner:
                 return
 
     async def _report_stats(self, bot: Bot) -> None:
-        """Sends what the bot counted since the last report. What didn't arrive goes into the next report."""
+        """Sends what the bot counted since the last report, and how long ago it last read anything from the
+        stream. That goes out without any counts, too: in a quiet chat it is all there is to say, and without a
+        chat it is what shows that the bot has lost it. What didn't arrive goes into the next report."""
         counts = bot.counts.take()
         url = bot.config.stats_api
-        if not counts or url is None:
+        received = self._received
+        if url is None or (not counts and received is None):
             # without an address (a settings file, an older wkqb-web) the counts aren't kept
             return
         try:
-            await stats.report(self._http, url, counts)
+            await stats.report(self._http, url, counts, None if received is None else time.monotonic() - received)
         except stats.StatsRefused as e:
-            logger.warning("Statistik wurde abgelehnt und verworfen: %s", e)
+            if not self._stats_refused:
+                logger.warning("Statistik wurde abgelehnt und verworfen: %s", e)
+            self._stats_refused = True
         except stats.StatsError as e:
             bot.counts.give_back(counts)
             if not self._stats_failing:
                 logger.warning("Statistik konnte nicht gemeldet werden, neuer Versuch folgt: %s", e)
             self._stats_failing = True
         else:
-            self._stats_failing = False
+            self._stats_failing = self._stats_refused = False
 
     async def _first_config(self, stop: asyncio.Event) -> Config | None:
         """The settings; while the web interface isn't reachable, it tries again. None if stopped."""

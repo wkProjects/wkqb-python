@@ -100,6 +100,8 @@ class FakeWebkicks:
     """Body to answer the next points request with, instead of the real answer (used once)"""
     stats: list[dict[str, int]] = field(default_factory=list)
     """The "messages" of the reports to /api/stats.php"""
+    received: list[int | None] = field(default_factory=list)
+    """The "received_seconds_ago" of the same reports, None where a report had none"""
 
     def app(self) -> web.Application:
         app = web.Application()
@@ -190,11 +192,14 @@ class FakeWebkicks:
         return web.json_response({"active": True, "points": totals})
 
     async def _stats(self, request: web.Request) -> web.Response:
-        """wkqb-web's message counts: {"messages": {kind: number}}"""
+        """wkqb-web's message counts and the bot's sign of life:
+        {"messages": {kind: number}, "received_seconds_ago": seconds}, the latter only once the bot read something"""
         body = await request.json()
         if failure := self._failure("stats"):
             return failure
+        assert set(body) <= {"messages", "received_seconds_ago"}  # wkqb-web refuses anything else
         self.stats.append(body["messages"])
+        self.received.append(body.get("received_seconds_ago"))
         return web.json_response({"ok": True})
 
     @property
