@@ -83,7 +83,7 @@ class FakeWebkicks:
     chat_admins: set[str] = field(default_factory=set)
     """Lower-case names of the accounts that are chat admins (bold in /w)"""
     fail: dict[str, int] = field(default_factory=dict)
-    """Status to answer with, by step ("sid", "login", "frame", "stream", "tok", "send"); used once"""
+    """Status to answer with, by step ("sid", "login", "frame", "stream", "tok", "send", "stats"); used once"""
     disconnect: set[str] = field(default_factory=set)
     """Steps whose next request is answered by closing the connection (once)"""
     relative_stream_url: bool = False
@@ -98,6 +98,8 @@ class FakeWebkicks:
     points_active: bool = True
     points_raw: str | None = None
     """Body to answer the next points request with, instead of the real answer (used once)"""
+    stats: list[dict[str, int]] = field(default_factory=list)
+    """The "messages" of the reports to /api/stats.php"""
 
     def app(self) -> web.Application:
         app = web.Application()
@@ -112,6 +114,7 @@ class FakeWebkicks:
         app.router.add_post("/api/ignored.php", self._ignored)
         app.router.add_get("/api/points.php", self._points_get)
         app.router.add_post("/api/points.php", self._points_post)
+        app.router.add_post("/api/stats.php", self._stats)
         return app
 
     @property
@@ -124,7 +127,7 @@ class FakeWebkicks:
         form = await request.post()
         if failure := self._failure("ignored"):
             return failure
-        users = self.config.setdefault("users", {})
+        users = self.config.get("users", {})
         names = [
             n
             for n in users.get("ignored", [])
@@ -132,7 +135,8 @@ class FakeWebkicks:
         ]
         if "add" in form:
             names.append(str(form["add"]))
-        users["ignored"] = names
+        # a new config: the one a test handed over may share its parts with other tests
+        self.config = {**self.config, "users": {**users, "ignored": names}}
         return web.json_response({"ignored": names})
 
     def _ranked(self) -> list[dict[str, Any]]:
@@ -184,6 +188,23 @@ class FakeWebkicks:
             else:
                 self.points.pop(name.casefold(), None)
         return web.json_response({"active": True, "points": totals})
+
+    async def _stats(self, request: web.Request) -> web.Response:
+        """wkqb-web's message counts: {"messages": {kind: number}}"""
+        body = await request.json()
+        if failure := self._failure("stats"):
+            return failure
+        self.stats.append(body["messages"])
+        return web.json_response({"ok": True})
+
+    @property
+    def stats_total(self) -> dict[str, int]:
+        """All reports added up"""
+        total: dict[str, int] = {}
+        for report in self.stats:
+            for kind, number in report.items():
+                total[kind] = total.get(kind, 0) + number
+        return total
 
     async def _config(self, request: web.Request) -> web.Response:
         if failure := self._failure("config"):

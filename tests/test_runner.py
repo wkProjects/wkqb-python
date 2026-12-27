@@ -8,7 +8,7 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestServer
 
-from fake_webkicks import CHAT_STARTED, HEADER, KEEP_ALIVE, TAKEN_OVER, FakeWebkicks, message, whisper
+from fake_webkicks import CHAT_STARTED, HEADER, KEEP_ALIVE, TAKEN_OVER, FakeWebkicks, login, message, whisper
 from wkqb.runner import Runner
 from wkqb.webkicks import ChatUrl, Credentials
 
@@ -270,3 +270,76 @@ async def test_timeout_warning_sends_a_keep_alive(fake: FakeWebkicks, runner_fac
         assert fake.keepalives == []
         fake.push(warning)
         await until(lambda: len(fake.keepalives) == 1)
+
+
+def with_stats(server: TestServer) -> dict[str, Any]:
+    return {**CONFIG, "api": {"stats": str(server.make_url("/api/stats.php?b_id=abcdef1234"))}}
+
+
+async def test_reports_what_it_counted(
+    fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner]
+) -> None:
+    fake.config = with_stats(server)
+    async with running(runner_factory(stats_interval=0.05)) as bot:
+        await chat_started(fake)
+        fake.push(login("Dora") + message("Dora", "!ping") + message("Dora", "hallo") + message("TestBot", "Pong!"))
+        await until(lambda: fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 1})
+        reports = len(fake.stats)
+        await asyncio.sleep(0.2)
+        assert len(fake.stats) == reports  # nothing new, nothing sent
+        fake.push(message("Dora", "!zitat"))
+        await until(lambda: fake.stats_total.get("quote") == 1)
+        bot.stop.set()
+        assert await bot.result() == 0
+    assert fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 1, "quote": 1}
+
+
+async def test_reports_the_last_counts_when_it_ends(
+    fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner]
+) -> None:
+    fake.config = with_stats(server)
+    async with running(runner_factory()) as bot:  # the next report would be in a minute
+        await chat_started(fake)
+        fake.push(message("Bert", "hallo") + message("Bert", "!quit"))
+        assert await bot.result() == 0
+    assert fake.stats == [{"other": 1, "system": 1}]
+
+
+async def test_counts_wait_for_the_web_interface(
+    fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner], caplog: pytest.LogCaptureFixture
+) -> None:
+    fake.config = with_stats(server)
+    fake.fail["stats"] = 503
+    async with running(runner_factory(stats_interval=0.05)):
+        await chat_started(fake)
+        fake.push(message("Dora", "hallo"))
+        await until(lambda: "Statistik konnte nicht gemeldet werden" in caplog.text)
+        assert fake.stats == []
+        fake.push(message("Dora", "!ping"))
+        # the next report has both
+        await until(lambda: fake.stats_total == {"other": 1, "system": 1})
+
+
+async def test_refused_counts_are_dropped(
+    fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner], caplog: pytest.LogCaptureFixture
+) -> None:
+    fake.config = with_stats(server)
+    fake.fail["stats"] = 400
+    async with running(runner_factory(stats_interval=0.05)):
+        await chat_started(fake)
+        fake.push(message("Dora", "hallo"))
+        await until(lambda: "Statistik wurde abgelehnt" in caplog.text)
+        fake.push(message("Dora", "!ping"))
+        await until(lambda: fake.stats_total == {"system": 1})  # not sent again and again
+
+
+async def test_no_reports_without_an_address(fake: FakeWebkicks, runner_factory: Callable[..., Runner]) -> None:
+    async with running(runner_factory(stats_interval=0.02)) as bot:
+        await chat_started(fake)
+        fake.push(message("Dora", "!ping"))
+        await until(lambda: "Pong!" in fake.messages)
+        await asyncio.sleep(0.1)
+        assert bot.runner.bot is not None and bot.runner.bot.counts.take() == {}  # not kept either
+        bot.stop.set()
+        assert await bot.result() == 0
+    assert fake.stats == []

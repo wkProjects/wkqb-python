@@ -235,6 +235,14 @@ def test_points_settings() -> None:
     assert config.points_api == url and not config.points_active
 
 
+def test_stats_address() -> None:
+    url = "https://wkqb.de/api/stats.php?b_id=abcdef1234"
+    assert parse({"api": {"stats": url}})[0].stats_api == url
+    # e.g. a settings file, or a wkqb-web that doesn't count yet
+    assert parse({})[0].stats_api is None
+    assert parse({"api": {"stats": None}})[0].stats_api is None
+
+
 def test_points_are_off_by_default() -> None:
     config, _ = parse({})
     assert config.points_api is None and config.points_active is False
