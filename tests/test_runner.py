@@ -282,16 +282,17 @@ async def test_reports_what_it_counted(
     fake.config = with_stats(server)
     async with running(runner_factory(stats_interval=0.05)) as bot:
         await chat_started(fake)
+        # the bot's own line as the chat shows it: counted when it was sent, as the join text
         fake.push(login("Dora") + message("Dora", "!ping") + message("Dora", "hallo") + message("TestBot", "Pong!"))
-        await until(lambda: fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 1})
+        await until(lambda: fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 2})
         reports = len(fake.stats)
         await asyncio.sleep(0.2)
         assert len(fake.stats) == reports  # nothing new, nothing sent
         fake.push(message("Dora", "!zitat"))
-        await until(lambda: fake.stats_total.get("quote") == 1)
+        await until(lambda: fake.stats_total.get("quote") == 1 and fake.stats_total["own"] == 3)
         bot.stop.set()
         assert await bot.result() == 0
-    assert fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 1, "quote": 1}
+    assert fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 3, "quote": 1}
 
 
 async def test_reports_the_last_counts_when_it_ends(
@@ -302,7 +303,8 @@ async def test_reports_the_last_counts_when_it_ends(
         await chat_started(fake)
         fake.push(message("Bert", "hallo") + message("Bert", "!quit"))
         assert await bot.result() == 0
-    assert fake.stats == [{"other": 1, "system": 1}]
+    # with the join text and the goodbye
+    assert fake.stats == [{"other": 1, "system": 1, "own": 2}]
 
 
 async def test_counts_wait_for_the_web_interface(
@@ -314,23 +316,25 @@ async def test_counts_wait_for_the_web_interface(
         await chat_started(fake)
         fake.push(message("Dora", "hallo"))
         await until(lambda: "Statistik konnte nicht gemeldet werden" in caplog.text)
-        assert fake.stats == []
         fake.push(message("Dora", "!ping"))
-        # the next report has both
-        await until(lambda: fake.stats_total == {"other": 1, "system": 1})
+        # what the failed report had arrives with a later one
+        await until(lambda: fake.stats_total == {"other": 1, "system": 1, "own": 2})
+    assert caplog.text.count("Statistik konnte nicht gemeldet werden") == 1
 
 
 async def test_refused_counts_are_dropped(
     fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner], caplog: pytest.LogCaptureFixture
 ) -> None:
     fake.config = with_stats(server)
-    fake.fail["stats"] = 400
     async with running(runner_factory(stats_interval=0.05)):
         await chat_started(fake)
+        await until(lambda: fake.stats_total == {"own": 1})  # the join text
+        fake.fail["stats"] = 400
         fake.push(message("Dora", "hallo"))
         await until(lambda: "Statistik wurde abgelehnt" in caplog.text)
         fake.push(message("Dora", "!ping"))
-        await until(lambda: fake.stats_total == {"system": 1})  # not sent again and again
+        # "hallo" is not sent again and again
+        await until(lambda: fake.stats_total == {"own": 2, "system": 1})
 
 
 async def test_no_reports_without_an_address(fake: FakeWebkicks, runner_factory: Callable[..., Runner]) -> None:

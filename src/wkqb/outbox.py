@@ -18,6 +18,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from wkqb.stats import Kind
 from wkqb.webkicks import MAX_MESSAGE_BYTES, NotLoggedIn
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ def fit(text: str, limit: int = MAX_MESSAGE_BYTES) -> str:
 class _Queued:
     text: str
     since: float
+    kind: Kind | None
 
 
 class Outbox:
@@ -78,9 +80,11 @@ class Outbox:
         self._last_sent = float("-inf")
         self.paced = True
         """Whether the interval is kept; the bot turns it off when it is a chat admin"""
+        self.sent: Callable[[Kind], None] | None = None
+        """Called with the kind of every line that was sent and has one (the bot counts them, see wkqb.stats)"""
 
-    def put(self, *texts: str) -> None:
-        """Queues chat lines; empty ones are skipped."""
+    def put(self, *texts: str, kind: Kind | None = None) -> None:
+        """Queues chat lines; empty ones are skipped. `kind` is what they count as once they are sent."""
         for text in texts:
             if not text.strip():
                 continue
@@ -91,7 +95,7 @@ class Outbox:
             if (size := len(text.encode())) > MAX_MESSAGE_BYTES:
                 logger.warning("Nachricht zu lang für Webkicks (%d Bytes), gekürzt", size)
                 text = fit(text)
-            self._queue.append(_Queued(text, time.monotonic()))
+            self._queue.append(_Queued(text, time.monotonic(), kind))
         if self._queue:
             self._waiting.set()
             self._empty.clear()
@@ -140,6 +144,9 @@ class Outbox:
                 raise
             except Exception as e:
                 logger.warning("Nachricht nicht gesendet (%s: %s)", type(e).__name__, e)
+            else:
+                if message.kind is not None and self.sent is not None:
+                    self.sent(message.kind)
             self._queue.popleft()
             self._last_sent = time.monotonic()
             self._check_empty()

@@ -1,6 +1,7 @@
-"""What the bot reads in its chat, counted by kind, for monitoring. The bot only counts; wkqb-web adds
-the counts of all bots up (/api/stats.php, see Wkqb\\Controller\\ApiController::stats() there) and shows
-the totals on its /metrics page. Only numbers are reported, never texts or names.
+"""What the bot reads in its chat and what it sends, counted by kind, for monitoring. The bot only
+counts; wkqb-web adds the counts of all bots up (/api/stats.php, see
+Wkqb\\Controller\\ApiController::stats() there) and shows the totals on its /metrics page. Only numbers
+are reported, never texts or names.
 """
 
 from collections import Counter
@@ -16,8 +17,9 @@ TIMEOUT = 10.0
 
 
 class Kind(StrEnum):
-    """What a chat line was for the bot. Every line counts as exactly one kind (wkqb-web has the same list:
-    Wkqb\\Bot\\MessageCounts::KINDS). Commands count whether or not the sender was allowed to use them."""
+    """What a chat line was for the bot. Every line of others the bot reads counts as exactly one kind, and
+    so does every line the bot sends (wkqb-web has the same list: Wkqb\\Bot\\MessageCounts::KINDS).
+    Commands count whether or not the sender was allowed to use them."""
 
     CUSTOM_COMMAND = "custom_command"
     """A command the managers entered in the web interface"""
@@ -43,7 +45,12 @@ class Kind(StrEnum):
     LOGIN = "login"
     """Somebody else logged in"""
     OWN = "own"
-    """The bot's own messages, whispers and /me lines, as the chat showed them"""
+    """What the bot sent: answers, greetings, game lines, ...; but not the two kinds below, and no chat
+    commands like /w"""
+    OWN_QUOTE = "own_quote"
+    """A quote the bot sent by its schedule (not the answer to !quote)"""
+    OWN_CALENDAR = "own_calendar"
+    """A calendar message"""
 
 
 class StatsError(Exception):

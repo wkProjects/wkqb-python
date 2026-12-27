@@ -26,6 +26,28 @@ async def test_report(fake: FakeWebkicks, server: TestServer, session: aiohttp.C
     assert fake.stats == [{"custom_command": 3, "other": 120}]
 
 
+def test_kinds() -> None:
+    # as wkqb-web's Wkqb\\Bot\\MessageCounts::KINDS: it leaves out what it doesn't know
+    assert [str(kind) for kind in Kind] == [
+        "custom_command",
+        "system",
+        "quote",
+        "points",
+        "hangman",
+        "wordmix",
+        "quiz",
+        "timebomb",
+        "potato",
+        "unknown_command",
+        "ki",
+        "other",
+        "login",
+        "own",
+        "own_quote",
+        "own_calendar",
+    ]
+
+
 async def test_report_errors(fake: FakeWebkicks, server: TestServer, session: aiohttp.ClientSession) -> None:
     url = str(server.make_url("/api/stats.php?b_id=abcdef1234"))
     fake.fail["stats"] = 503

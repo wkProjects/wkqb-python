@@ -35,7 +35,6 @@ from wkqb.events import (
     Login,
     Logout,
     Message,
-    OwnWhisper,
     RoomEnter,
     RoomLeave,
     SystemMessage,
@@ -135,6 +134,7 @@ class Bot:
         """Running games by command (hangman, wordmix, quiz, zeitbombe)"""
         self.counts = Counts()
         """The chat lines since the last report to wkqb-web, by kind (the runner reports them)"""
+        outbox.sent = self.counts.add
         self._greeted_once = False
         self.config = config
         self._quote_schedule: cron.Schedule | None = None
@@ -170,16 +170,14 @@ class Bot:
             self._send_quote(self._rng.randrange(len(self.config.quotes)))
         for schedule, message in self._calendar:
             if schedule.due(now):
-                self.say(render(message, {"time": f"{now:%H:%M}"}, rng=self._rng))
+                self.say(render(message, {"time": f"{now:%H:%M}"}, rng=self._rng), kind=Kind.OWN_CALENDAR)
 
     async def handle(self, event: Event) -> None:
         match event:
             case Message() | Whisper():
                 await self._message(event)
-            case Action(user=user):
-                self.counts.add(Kind.OWN if self._is_me(user) else Kind.OTHER)
-            case OwnWhisper():
-                self.counts.add(Kind.OWN)
+            case Action(user=user) if not self._is_me(user):
+                self.counts.add(Kind.OTHER)
             case Login(user=user, guest=guest):
                 if not self._is_me(user):
                     self.counts.add(Kind.LOGIN)
@@ -226,8 +224,11 @@ class Bot:
             return Level.IGNORED
         return Level.GUEST if guest else Level.USER
 
-    def say(self, *lines: str) -> None:
-        self.outbox.put(*lines)
+    def say(self, *lines: str, kind: Kind = Kind.OWN) -> None:
+        """Queues chat lines. Once sent, they count as `kind` (wkqb.stats); chat commands like /w or /kick
+        aren't messages and don't count, whispers and /me lines do."""
+        for line in lines:
+            self.outbox.put(line, kind=kind if _is_message(line) else None)
 
     def reply(self, command: Command, *lines: str) -> None:
         """Answers in public, or by whisper if the command was whispered."""
@@ -237,9 +238,9 @@ class Bot:
             self.say(*lines)
 
     async def _message(self, event: Message | Whisper) -> None:
-        """Every message is counted once (wkqb.stats): here, or in command() for the commands."""
+        """Every message of others is counted once (wkqb.stats): here, or in command() for the commands.
+        The bot's own lines are counted when they are sent (say()), not when the chat shows them."""
         if self._is_me(event.user):
-            self.counts.add(Kind.OWN)
             return
         if event.guest:
             # remembered for the points of games, which other players can end
@@ -784,7 +785,8 @@ class Bot:
         text = " ".join(part for part in (config.quote_prefix, config.quotes[index], config.quote_suffix) if part)
         line = render(text.strip(), {"this": index + 1, "total": len(config.quotes)}, rng=self._rng)
         if command is None:
-            self.say(line)
+            # by the schedule
+            self.say(line, kind=Kind.OWN_QUOTE)
         else:
             self.reply(command, line)
 
@@ -796,6 +798,11 @@ class Bot:
 
     def _is_me(self, user: str) -> bool:
         return user.casefold() == self.name.casefold()
+
+
+def _is_message(line: str) -> bool:
+    """Not a chat command, or one that shows as a line of the bot: a whisper or /me."""
+    return not line.startswith("/") or line.startswith(("/f ", "/me "))
 
 
 def _points(number: int) -> str:

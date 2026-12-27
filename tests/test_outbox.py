@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 import pytest
 
 from wkqb.outbox import Outbox, fit
+from wkqb.stats import Kind
 from wkqb.webkicks import MAX_MESSAGE_BYTES, NotLoggedIn
 
 
@@ -148,3 +149,28 @@ async def test_long_messages_are_shortened(caplog: pytest.LogCaptureFixture) -> 
         outbox.put("x" * 900, "kurz")
     assert outbox.pending() == [fit("x" * 900), "kurz"]
     assert "zu lang für Webkicks (900 Bytes)" in caplog.text
+
+
+async def test_tells_the_kind_of_what_was_sent() -> None:
+    outbox, chat = Outbox(interval=0.01), Chat()
+    kinds: list[Kind] = []
+    outbox.sent = kinds.append
+    chat.fail["kaputt"] = RuntimeError("Fehler")
+    async with running(outbox, chat):
+        outbox.put("eins", "kaputt", "zwei", kind=Kind.OWN)
+        outbox.put("/w")  # without a kind
+        outbox.put("Spruch", kind=Kind.OWN_QUOTE)
+        await outbox.empty()
+    assert chat.texts == ["eins", "zwei", "/w", "Spruch"]
+    assert kinds == [Kind.OWN, Kind.OWN, Kind.OWN_QUOTE]  # not what failed
+
+
+async def test_dropped_messages_have_no_kind() -> None:
+    outbox, chat = Outbox(interval=0.01, max_age=0.05), Chat()
+    kinds: list[Kind] = []
+    outbox.sent = kinds.append
+    outbox.put("alt", kind=Kind.OWN_CALENDAR)
+    await asyncio.sleep(0.1)
+    async with running(outbox, chat):
+        await outbox.empty()
+    assert chat.texts == [] and kinds == []
