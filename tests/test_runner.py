@@ -285,14 +285,45 @@ async def test_reports_what_it_counted(
         # the bot's own line as the chat shows it: counted when it was sent, as the join text
         fake.push(login("Dora") + message("Dora", "!ping") + message("Dora", "hallo") + message("TestBot", "Pong!"))
         await until(lambda: fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 2})
-        reports = len(fake.stats)
-        await asyncio.sleep(0.2)
-        assert len(fake.stats) == reports  # nothing new, nothing sent
         fake.push(message("Dora", "!zitat"))
         await until(lambda: fake.stats_total.get("quote") == 1 and fake.stats_total["own"] == 3)
         bot.stop.set()
         assert await bot.result() == 0
     assert fake.stats_total == {"login": 1, "system": 1, "other": 1, "own": 3, "quote": 1}
+
+
+async def test_reports_that_it_receives_without_any_counts(
+    fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner]
+) -> None:
+    fake.config = with_stats(server)
+    async with running(runner_factory(stats_interval=0.02)):
+        await fake.wait_for_stream(1)
+        fake.push(HEADER)
+        await asyncio.sleep(0.1)
+        assert fake.stats == []  # no chat yet: nothing counted, nothing read
+        fake.push(CHAT_STARTED)
+        await until(lambda: fake.stats_total == {"own": 1})  # the join text
+        reports = len(fake.stats)
+        # a quiet chat: the reports go on, as the sign of life
+        await until(lambda: len(fake.stats) >= reports + 3)
+        assert fake.stats[reports:] == [{}] * (len(fake.stats) - reports)
+        assert set(fake.received) == {0}
+        # nothing arrives any more, not even keep-alives: the time since the last line grows
+        await until(lambda: fake.received[-1] == 1)
+        fake.push(KEEP_ALIVE)
+        await until(lambda: fake.received[-1] == 0)
+    assert fake.stats_total == {"own": 1}
+
+
+async def test_reports_how_long_ago_it_lost_the_chat(
+    fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner]
+) -> None:
+    fake.config = with_stats(server)
+    async with running(runner_factory(stats_interval=0.02, retry_min=30.0)):  # no second login in this test
+        await chat_started(fake)
+        await until(lambda: fake.received[-1:] == [0])
+        fake.close_stream()
+        await until(lambda: fake.received[-1] == 1)
 
 
 async def test_reports_the_last_counts_when_it_ends(
@@ -305,6 +336,7 @@ async def test_reports_the_last_counts_when_it_ends(
         assert await bot.result() == 0
     # with the join text and the goodbye
     assert fake.stats == [{"other": 1, "system": 1, "own": 2}]
+    assert fake.received == [0]
 
 
 async def test_counts_wait_for_the_web_interface(
@@ -335,6 +367,18 @@ async def test_refused_counts_are_dropped(
         fake.push(message("Dora", "!ping"))
         # "hallo" is not sent again and again
         await until(lambda: fake.stats_total == {"own": 2, "system": 1})
+
+
+async def test_reports_refused_again_and_again_are_logged_once(
+    fake: FakeWebkicks, server: TestServer, runner_factory: Callable[..., Runner], caplog: pytest.LogCaptureFixture
+) -> None:
+    # as an older wkqb-web does with the sign of life: every report is refused, every minute
+    fake.config = {**CONFIG, "api": {"stats": str(server.make_url("/api/gone.php?b_id=abcdef1234"))}}
+    async with running(runner_factory(stats_interval=0.02)):
+        await chat_started(fake)
+        await until(lambda: "Statistik wurde abgelehnt" in caplog.text)
+        await asyncio.sleep(0.2)
+    assert caplog.text.count("Statistik wurde abgelehnt") == 1
 
 
 async def test_no_reports_without_an_address(fake: FakeWebkicks, runner_factory: Callable[..., Runner]) -> None:

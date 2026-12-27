@@ -2,6 +2,10 @@
 counts; wkqb-web adds the counts of all bots up (/api/stats.php, see
 Wkqb\\Controller\\ApiController::stats() there) and shows the totals on its /metrics page. Only numbers
 are reported, never texts or names.
+
+With the counts the bot reports how long ago it last read anything from its chat stream, as a sign of life:
+Webkicks sends a keep-alive every minute, so a bot that reads nothing has lost its chat, however quiet the
+chat is. wkqb-web shows on /metrics how many of the running bots still receive.
 """
 
 from collections import Counter
@@ -81,14 +85,16 @@ class Counts:
         self._counts.update(counts)
 
 
-async def report(session: aiohttp.ClientSession, url: str, counts: Mapping[Kind, int]) -> None:
-    """Sends the counts to wkqb-web, which adds them to its totals."""
+async def report(
+    session: aiohttp.ClientSession, url: str, counts: Mapping[Kind, int], received_ago: float | None = None
+) -> None:
+    """Sends the counts to wkqb-web, which adds them to its totals, and how many seconds ago the bot last read
+    anything from its chat stream (None: nothing yet, which wkqb-web isn't told)."""
+    body: dict[str, object] = {"messages": {str(kind): number for kind, number in counts.items()}}
+    if received_ago is not None:
+        body["received_seconds_ago"] = max(0, int(received_ago))
     try:
-        async with session.post(
-            url,
-            json={"messages": {str(kind): number for kind, number in counts.items()}},
-            timeout=aiohttp.ClientTimeout(total=TIMEOUT),
-        ) as response:
+        async with session.post(url, json=body, timeout=aiohttp.ClientTimeout(total=TIMEOUT)) as response:
             if 400 <= response.status < 500:
                 raise StatsRefused(f"HTTP {response.status}")
             if response.status != 200:
