@@ -6,6 +6,7 @@ sessions (the nightly maintenance, timeouts, network errors) are handled here by
 Chat lines are only logged at DEBUG (wkqb-web's debug mode, see its privacy policy).
 Exit code 1 means it gave up: no working chat session for GIVE_UP_AFTER, e.g. after a password
 change, so wkqb-web's check of the credentials decides about a restart.
+While it runs, it reports what the bot counted (wkqb.stats) to wkqb-web about once a minute.
 """
 
 import asyncio
@@ -19,6 +20,7 @@ from typing import Any
 import aiohttp
 
 from wkqb import config as settings
+from wkqb import stats
 from wkqb.bot import Bot
 from wkqb.config import Config, ConfigError
 from wkqb.events import ChatStarted, KeepAlive, Logout, TakenOver, TimeoutWarning, parse_line
@@ -68,6 +70,7 @@ class Runner:
         give_up_after: float = GIVE_UP_AFTER,
         send_interval: float = INTERVAL,
         tick_interval: float = 1.0,
+        stats_interval: float = stats.INTERVAL,
     ) -> None:
         self._http = session
         self._chat = chat
@@ -79,6 +82,9 @@ class Runner:
         self._retry_max = retry_max
         self._give_up_after = give_up_after
         self._tick_interval = tick_interval
+        self._stats_interval = stats_interval
+        self._stats_failing = False
+        """The last report didn't arrive (logged once, not every minute)"""
         self.outbox = Outbox(interval=send_interval)
         self.bot: Bot | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -100,16 +106,23 @@ class Runner:
             points=HttpPoints(self._http),
         )
         ticker = asyncio.create_task(self._ticker(bot))
+        ended = asyncio.Event()
+        reporter = asyncio.create_task(self._stats(bot, ended))
         try:
             return await self._sessions(bot, stop)
         finally:
             ticker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ticker
-            # the points of the last game
-            with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(POINTS_TIMEOUT + 1):
-                    await bot.settle()
+            # the points of the last game and the last counts, at the same time: a stopped pod has 30 seconds
+            ended.set()
+            try:
+                async with asyncio.timeout(max(POINTS_TIMEOUT, stats.TIMEOUT) + 1):
+                    await asyncio.gather(bot.settle(), reporter)
+            except TimeoutError:
+                pass
+            finally:
+                reporter.cancel()
 
     async def _sessions(self, bot: Bot, stop: asyncio.Event) -> int:
         delay = self._retry_min
@@ -233,6 +246,36 @@ class Runner:
                 bot.tick()
             except Exception:
                 logger.exception("Fehler bei geplanten Nachrichten")
+
+    async def _stats(self, bot: Bot, ended: asyncio.Event) -> None:
+        """Reports the counts every stats_interval, and once more when the bot ends."""
+        while True:
+            last = await _wait(ended, self._stats_interval)
+            try:
+                await self._report_stats(bot)
+            except Exception:
+                logger.exception("Fehler beim Melden der Statistik")
+            if last:
+                return
+
+    async def _report_stats(self, bot: Bot) -> None:
+        """Sends what the bot counted since the last report. What didn't arrive goes into the next report."""
+        counts = bot.counts.take()
+        url = bot.config.stats_api
+        if not counts or url is None:
+            # without an address (a settings file, an older wkqb-web) the counts aren't kept
+            return
+        try:
+            await stats.report(self._http, url, counts)
+        except stats.StatsRefused as e:
+            logger.warning("Statistik wurde abgelehnt und verworfen: %s", e)
+        except stats.StatsError as e:
+            bot.counts.give_back(counts)
+            if not self._stats_failing:
+                logger.warning("Statistik konnte nicht gemeldet werden, neuer Versuch folgt: %s", e)
+            self._stats_failing = True
+        else:
+            self._stats_failing = False
 
     async def _first_config(self, stop: asyncio.Event) -> Config | None:
         """The settings; while the web interface isn't reachable, it tries again. None if stopped."""

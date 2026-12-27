@@ -26,6 +26,7 @@ from enum import IntEnum
 from wkqb import VERSION, cron
 from wkqb.config import Config, ConfigError, GuestMode, Pattern, WhisperMode
 from wkqb.events import (
+    Action,
     Back,
     ChatBot,
     ChatBotPM,
@@ -44,6 +45,7 @@ from wkqb.events import (
 from wkqb.games import Game, Hangman, HotPotato, Quiz, Timebomb, Wordmix, quiz_menu
 from wkqb.outbox import Outbox, fit
 from wkqb.points import MAX_CHANGE, NICK, Points, PointsDisabled, PointsError
+from wkqb.stats import Counts, Kind
 from wkqb.tokens import no_command, render
 from wkqb.webkicks import MAX_MESSAGE_BYTES
 
@@ -130,6 +132,9 @@ class Bot:
         self._greetings: list[tuple[datetime, str]] = []
         self.games: dict[str, Game] = {}
         """Running games by command (hangman, wordmix, quiz, zeitbombe)"""
+        self.counts = Counts()
+        """The chat lines since the last report to wkqb-web, by kind (the runner reports them)"""
+        outbox.sent = self.counts.add
         self._greeted_once = False
         self.config = config
         self._quote_schedule: cron.Schedule | None = None
@@ -165,13 +170,17 @@ class Bot:
             self._send_quote(self._rng.randrange(len(self.config.quotes)))
         for schedule, message in self._calendar:
             if schedule.due(now):
-                self.say(render(message, {"time": f"{now:%H:%M}"}, rng=self._rng))
+                self.say(render(message, {"time": f"{now:%H:%M}"}, rng=self._rng), kind=Kind.OWN_CALENDAR)
 
     async def handle(self, event: Event) -> None:
         match event:
             case Message() | Whisper():
                 await self._message(event)
+            case Action(user=user) if not self._is_me(user):
+                self.counts.add(Kind.OTHER)
             case Login(user=user, guest=guest):
+                if not self._is_me(user):
+                    self.counts.add(Kind.LOGIN)
                 if guest:
                     self._guests.add(user.casefold())
                 self._greet(user, guest)
@@ -215,8 +224,11 @@ class Bot:
             return Level.IGNORED
         return Level.GUEST if guest else Level.USER
 
-    def say(self, *lines: str) -> None:
-        self.outbox.put(*lines)
+    def say(self, *lines: str, kind: Kind = Kind.OWN) -> None:
+        """Queues chat lines. Once sent, they count as `kind` (wkqb.stats); chat commands like /w or /kick
+        aren't messages and don't count, whispers and /me lines do."""
+        for line in lines:
+            self.outbox.put(line, kind=kind if _is_message(line) else None)
 
     def reply(self, command: Command, *lines: str) -> None:
         """Answers in public, or by whisper if the command was whispered."""
@@ -226,6 +238,8 @@ class Bot:
             self.say(*lines)
 
     async def _message(self, event: Message | Whisper) -> None:
+        """Every message of others is counted once (wkqb.stats): here, or in command() for the commands.
+        The bot's own lines are counted when they are sent (say()), not when the chat shows them."""
         if self._is_me(event.user):
             return
         if event.guest:
@@ -234,18 +248,28 @@ class Bot:
         guest = event.user.casefold() in self._guests
         level = self.level(event.user, guest)
         if level == Level.IGNORED:
+            self.counts.add(Kind.OTHER)
             return
         sign = re.escape(self.config.command_sign)
         match = re.match(rf"^{sign}(?P<name>\w+)(?:\s+(?P<param>.*))?$", event.text, re.DOTALL)
         if match is None:
-            quiz = self.games.get("quiz")
-            if isinstance(quiz, Quiz) and isinstance(event, Message):
-                # quiz answers can be sent as normal messages
-                self.say(*quiz.check(event.user, event.text, self._clock().timestamp()))
-                self._after("quiz", quiz)
-            self._patterns(event, level)
+            kind = Kind.OTHER
+            try:
+                quiz = self.games.get("quiz")
+                if isinstance(quiz, Quiz) and isinstance(event, Message):
+                    # quiz answers can be sent as normal messages
+                    answer = quiz.check(event.user, event.text, self._clock().timestamp())
+                    if answer:
+                        kind = Kind.QUIZ
+                    self.say(*answer)
+                    self._after("quiz", quiz)
+                if self._patterns(event, level) and kind == Kind.OTHER:
+                    kind = Kind.KI
+            finally:
+                self.counts.add(kind)
             return
         if level == Level.GUEST and self.config.guest_mode != GuestMode.FULL:
+            self.counts.add(Kind.OTHER)
             return
         command = Command(
             name=match.group("name").casefold(),
@@ -258,14 +282,18 @@ class Bot:
         await self.command(command)
 
     async def command(self, command: Command) -> None:
-        handler = _SYSTEM_COMMANDS.get(command.name)
-        if handler is not None:
+        system = _SYSTEM_COMMANDS.get(command.name)
+        if system is not None:
+            kind, handler = system
+            self.counts.add(kind)
             await handler(self, command)
             return
         custom = [c for c in self.config.commands if c.command.casefold() == command.name]
         if not custom:
+            self.counts.add(Kind.UNKNOWN_COMMAND)
             self.reply(command, "Den Befehl kenne ich leider nicht :-(")
             return
+        self.counts.add(Kind.CUSTOM_COMMAND)
         for entry in custom:
             allowed = WhisperMode.WHISPER if command.whispered else WhisperMode.PUBLIC
             if command.level >= entry.min_level and entry.whisper_mode in (allowed, WhisperMode.BOTH):
@@ -725,10 +753,10 @@ class Bot:
             text = render(template, chat_values={"user": user}, rng=self._rng)
             self._greetings.append((now if back else now + GREETING_DELAY, text))
 
-    def _patterns(self, event: Message | Whisper, level: Level) -> None:
-        """The KI: reactions to messages that contain a text or match a regex."""
+    def _patterns(self, event: Message | Whisper, level: Level) -> bool:
+        """The KI: reactions to messages that contain a text or match a regex. True if an entry reacted."""
         if isinstance(event, Whisper) and not self.config.ki_whisper:
-            return
+            return False
         guest = level == Level.GUEST
         for entry in self.config.patterns:
             if guest and not entry.guest_reaction:
@@ -744,7 +772,8 @@ class Bot:
                 self.say(*(f"/f {event.user} {line}" for line in lines))
             else:
                 self.say(*lines)
-            return  # only the first matching entry reacts, as in the Perl bot
+            return True  # only the first matching entry reacts, as in the Perl bot
+        return False
 
     # -- helpers
 
@@ -756,7 +785,8 @@ class Bot:
         text = " ".join(part for part in (config.quote_prefix, config.quotes[index], config.quote_suffix) if part)
         line = render(text.strip(), {"this": index + 1, "total": len(config.quotes)}, rng=self._rng)
         if command is None:
-            self.say(line)
+            # by the schedule
+            self.say(line, kind=Kind.OWN_QUOTE)
         else:
             self.reply(command, line)
 
@@ -768,6 +798,11 @@ class Bot:
 
     def _is_me(self, user: str) -> bool:
         return user.casefold() == self.name.casefold()
+
+
+def _is_message(line: str) -> bool:
+    """Not a chat command, or one that shows as a line of the bot: a whisper or /me."""
+    return not line.startswith("/") or line.startswith(("/f ", "/me "))
 
 
 def _points(number: int) -> str:
@@ -808,34 +843,35 @@ def _match(entry: Pattern, text: str) -> dict[int, str] | None:
     return {0: found.group(0)} | {i: g for i, g in enumerate(found.groups(), 1) if g is not None}
 
 
-_SYSTEM_COMMANDS: dict[str, Callable[[Bot, Command], Awaitable[None]]] = {
-    "ping": Bot._ping,
-    "say": Bot._say,
-    "reload": Bot._reload_command,
-    "quit": Bot._quit,
-    "master": Bot._master,
-    "admins": Bot._admins,
-    "mods": Bot._mods,
-    "ignored": Bot._ignored,
-    "level": Bot._level,
-    "quote": Bot._quote,
-    "zitat": Bot._quote,
-    "suche": Bot._search,
-    "bid": Bot._bid,
-    "ignore": Bot._ignore,
-    "unignore": Bot._unignore,
-    "cheat": Bot._cheat,
-    "hangman": Bot._hangman,
-    "wordmix": Bot._wordmix,
-    "quiz": Bot._quiz,
-    "zeitbombe": Bot._timebomb,
-    "schneide": Bot._cut,
-    "kartoffel": Bot._potato,
-    "wurf": Bot._throw,
-    "mypoints": Bot._mypoints,
-    "toplist": Bot._toplist,
-    "pointson": Bot._points_on,
-    "pointsoff": Bot._points_off,
-    "modifypoints": Bot._modifypoints,
-    "resetpoints": Bot._resetpoints,
+#: The commands of the bot itself: what they count as (wkqb.stats), and what handles them
+_SYSTEM_COMMANDS: dict[str, tuple[Kind, Callable[[Bot, Command], Awaitable[None]]]] = {
+    "ping": (Kind.SYSTEM, Bot._ping),
+    "say": (Kind.SYSTEM, Bot._say),
+    "reload": (Kind.SYSTEM, Bot._reload_command),
+    "quit": (Kind.SYSTEM, Bot._quit),
+    "master": (Kind.SYSTEM, Bot._master),
+    "admins": (Kind.SYSTEM, Bot._admins),
+    "mods": (Kind.SYSTEM, Bot._mods),
+    "ignored": (Kind.SYSTEM, Bot._ignored),
+    "level": (Kind.SYSTEM, Bot._level),
+    "quote": (Kind.QUOTE, Bot._quote),
+    "zitat": (Kind.QUOTE, Bot._quote),
+    "suche": (Kind.QUOTE, Bot._search),
+    "bid": (Kind.SYSTEM, Bot._bid),
+    "ignore": (Kind.SYSTEM, Bot._ignore),
+    "unignore": (Kind.SYSTEM, Bot._unignore),
+    "cheat": (Kind.TIMEBOMB, Bot._cheat),
+    "hangman": (Kind.HANGMAN, Bot._hangman),
+    "wordmix": (Kind.WORDMIX, Bot._wordmix),
+    "quiz": (Kind.QUIZ, Bot._quiz),
+    "zeitbombe": (Kind.TIMEBOMB, Bot._timebomb),
+    "schneide": (Kind.TIMEBOMB, Bot._cut),
+    "kartoffel": (Kind.POTATO, Bot._potato),
+    "wurf": (Kind.POTATO, Bot._throw),
+    "mypoints": (Kind.POINTS, Bot._mypoints),
+    "toplist": (Kind.POINTS, Bot._toplist),
+    "pointson": (Kind.POINTS, Bot._points_on),
+    "pointsoff": (Kind.POINTS, Bot._points_off),
+    "modifypoints": (Kind.POINTS, Bot._modifypoints),
+    "resetpoints": (Kind.POINTS, Bot._resetpoints),
 }

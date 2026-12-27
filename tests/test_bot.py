@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 import random
 import time
@@ -11,12 +13,14 @@ from wkqb.bot import Bot, Level
 from wkqb.config import CalendarEntry, Config, ConfigError, GuestMode, parse
 from wkqb.cron import TIMEZONE
 from wkqb.events import (
+    Action,
     Back,
     ChatBot,
     FloodWarning,
     Login,
     Logout,
     Message,
+    OwnWhisper,
     RoomEnter,
     SystemMessage,
     Unparsed,
@@ -26,6 +30,7 @@ from wkqb.events import (
 from wkqb.games import POTATO_SIGNUP, POTATO_THROW_TIME, HotPotato, Timebomb
 from wkqb.outbox import Outbox
 from wkqb.points import PointsDisabled, PointsError, Standing
+from wkqb.stats import Kind
 from wkqb.webkicks import MAX_MESSAGE_BYTES
 
 CONFIG = Config(
@@ -1378,3 +1383,184 @@ async def test_ignored_users_cant_use_the_point_commands() -> None:
     for text in ["!mypoints", "!toplist", "!pointson", "!modifypoints Dora 5", "!resetpoints"]:
         await bot.handle(msg("Spam", text))
     assert said(bot) == [] and points.calls == []
+
+
+# -- counts for monitoring (wkqb.stats)
+
+
+def counted(bot: Bot) -> dict[str, int]:
+    """What the bot counted since the last call, by kind. Its own lines only count once they are sent."""
+    return {str(kind): number for kind, number in bot.counts.take().items()}
+
+
+async def send(bot: Bot, fail: str | None = None) -> list[str]:
+    """Sends what the bot queued, as the runner does; `fail` is a line the chat refuses."""
+    sent: list[str] = []
+
+    async def to_chat(text: str) -> None:
+        if text == fail:
+            raise RuntimeError("Fehler")
+        sent.append(text)
+
+    bot.outbox.paced = False
+    sender = asyncio.create_task(bot.outbox.run(to_chat))
+    try:
+        async with asyncio.timeout(3):
+            await bot.outbox.empty()
+    finally:
+        sender.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sender
+    return sent
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("!hallo Welt", "custom_command"),
+        ("!HALLO", "custom_command"),
+        ("!geheim Dora", "custom_command"),  # also without the level it needs
+        ("!ping", "system"),  # system commands come first
+        ("!level", "system"),
+        ("!reload", "system"),  # also without the level it needs
+        ("!ignore Dora", "system"),
+        ("!quote", "quote"),
+        ("!zitat 2", "quote"),
+        ("!suche Eins", "quote"),
+        ("!mypoints", "points"),
+        ("!toplist", "points"),
+        ("!modifypoints Dora 5", "points"),
+        ("!hangman", "hangman"),
+        ("!wordmix", "wordmix"),
+        ("!quiz", "quiz"),
+        ("!zeitbombe", "timebomb"),
+        ("!schneide rot", "timebomb"),
+        ("!cheat", "timebomb"),
+        ("!kartoffel", "potato"),
+        ("!wurf", "potato"),
+        ("!gibtsnicht", "unknown_command"),
+        ("Hallo wkQB", "ki"),
+        ("Was ist ein Bot", "ki"),
+        ("hallo zusammen", "other"),
+        ("! ping", "other"),
+        ("", "other"),
+    ],
+)
+async def test_every_message_counts_as_one_kind(text: str, kind: str) -> None:
+    bot, _, _ = make(configured(quote={"quotes": ["Eins", "Zwei"]}, **COMMANDS, **KI))
+    await bot.handle(msg("Emil", text))
+    assert counted(bot) == {kind: 1}
+    await bot.handle(Whisper("Emil", False, "12:34", text))
+    assert counted(bot) == {kind: 1}
+    assert counted(bot) == {}  # taken: counting starts again
+
+
+def test_every_system_command_has_a_kind() -> None:
+    from wkqb.bot import _SYSTEM_COMMANDS
+
+    games = {Kind.HANGMAN, Kind.WORDMIX, Kind.QUIZ, Kind.TIMEBOMB, Kind.POTATO}
+    kinds = {kind for kind, _ in _SYSTEM_COMMANDS.values()}
+    assert kinds == {Kind.SYSTEM, Kind.QUOTE, Kind.POINTS, *games}
+
+
+async def test_counts_who_is_not_served_as_other() -> None:
+    bot, _, _ = make(configured(guest_mode=1, **COMMANDS, **KI))
+    await bot.handle(msg("Spam", "!ping"))  # ignored
+    await bot.handle(msg("Spam", "Hallo wkQB"))
+    await bot.handle(msg("Gast", "!ping", guest=True))  # guests get no commands in this mode
+    assert said(bot) == []
+    assert counted(bot) == {"other": 3}
+
+
+async def test_counts_quiz_answers_sent_as_messages() -> None:
+    bot, _, _ = make(configured(**QUIZ, **KI))
+    await bot.handle(msg("Emil", "!quiz 1"))
+    await bot.handle(msg("Emil", "Mäh"))  # wrong: a message like any other
+    await bot.handle(msg("Emil", "Was ist ein Bot"))  # the KI still reacts
+    await bot.handle(Whisper("Emil", False, "12:34", "Muh"))  # whispers are no answers
+    await bot.handle(msg("Dora", "muh"))
+    assert counted(bot) == {"quiz": 2, "other": 2, "ki": 1}
+    await bot.handle(msg("Dora", "muh"))  # the quiz is over
+    assert counted(bot) == {"other": 1}
+
+
+async def test_counts_logins() -> None:
+    bot, _, _ = make(configured(**COMMANDS, **KI))
+    await bot.handle(Login("Emil", False, "12:34"))
+    await bot.handle(Login("Gast", True, "12:34"))
+    await bot.handle(Login("Spam", False, "12:34"))  # ignored users log in too
+    await bot.handle(Login("WKQB", False, "12:34"))  # the bot itself is no login
+    assert counted(bot) == {"login": 3}
+
+
+async def test_counts_only_what_others_wrote_when_reading() -> None:
+    bot, _, _ = make(configured(**COMMANDS, **KI))
+    # the bot's own lines, as the chat shows them, were counted when they were sent
+    await bot.handle(msg("wkqb", "!ping"))
+    await bot.handle(msg("wkQB", "Hallo wkQB"))
+    await bot.handle(OwnWhisper("Emil", False, "12:34", "Pong!"))
+    await bot.handle(Action("wkQB", False, "12:34", "winkt"))
+    assert counted(bot) == {}
+    await bot.handle(Action("Emil", False, "12:34", "winkt"))
+    assert counted(bot) == {"other": 1}
+    # what isn't a message or a login isn't counted
+    for event in [
+        Logout("Emil", False, "12:34", False),
+        RoomEnter("Emil", False, "12:34", "Lounge"),
+        Back("Emil", False, "12:34"),
+        SystemMessage("Wartung"),
+        Unparsed("<hr>"),
+        WhoList(("Anna",), ("Anna",), ()),
+    ]:
+        await bot.handle(event)
+    assert counted(bot) == {}
+
+
+async def test_counts_its_own_lines_when_they_are_sent() -> None:
+    bot, _, _ = make(configured(**COMMANDS, **KI, **GREETINGS))
+    bot.connected()  # /w and the join text
+    await bot.handle(msg("Emil", "!ping"))
+    await bot.handle(Whisper("Emil", False, "12:34", "!beides"))  # two lines, in public
+    await bot.handle(Whisper("Emil", False, "12:34", "!level"))  # whispered back
+    await bot.handle(Whisper("Anna", False, "12:34", "!geheim Emil"))  # "/kick Emil": a chat command, no message
+    assert counted(bot) == {"system": 2, "custom_command": 2}  # nothing sent yet
+    assert await send(bot) == [
+        "/w",
+        "(wkQB 6.0, https://wkqb.de)",
+        "Pong!",
+        "eins",
+        "zwei",
+        "/f Emil Emil, dein Level ist: User",
+        "/kick Emil",
+    ]
+    assert counted(bot) == {"own": 5}
+    bot.say("/me winkt", "/w", "/exit")
+    await send(bot)
+    assert counted(bot) == {"own": 1}
+
+
+async def test_lines_that_were_not_sent_are_not_counted() -> None:
+    bot, _, _ = make()
+    await bot.handle(msg("Emil", "!ping"))
+    await bot.handle(msg("Emil", "!level"))
+    assert await send(bot, fail="Pong!") == ["Emil, dein Level ist: User"]
+    assert counted(bot) == {"system": 2, "own": 1}
+
+
+async def test_counts_scheduled_quotes_and_calendar_messages_separately() -> None:
+    entries = [CalendarEntry("15 12 * * *", "Mittag!"), CalendarEntry("15 12 * * *", "/me gähnt")]
+    bot, clock, _ = make(replace(CONFIG, quote_cron="*/15 * * * *", calendar=entries))
+    clock.now = clock.now.replace(minute=15, second=0)
+    bot.tick()
+    await bot.handle(msg("Emil", "!quote 1"))  # asked for: an answer like any other
+    [quote, *rest] = await send(bot)
+    assert quote.startswith("Spruch: ") and rest == ["Mittag!", "/me gähnt", "Spruch: Eins [1/3]"]
+    assert counted(bot) == {"own_quote": 1, "own_calendar": 2, "quote": 1, "own": 1}
+
+
+async def test_counts_a_message_even_if_handling_it_fails() -> None:
+    bot, _, reloader = make()
+    reloader.config = RuntimeError("kaputt")
+    with pytest.raises(RuntimeError):
+        await bot.handle(msg("Anna", "!reload"))
+    assert counted(bot) == {"system": 1}

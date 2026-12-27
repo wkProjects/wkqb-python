@@ -89,6 +89,8 @@ class Config:
     """Where the points are kept (wkqb-web: /api/points.php, see wkqb.points)"""
     points_active: bool = False
     """The games hand out points; off without points_api"""
+    stats_api: str | None = None
+    """Where the message counts are reported (wkqb-web: /api/stats.php, see wkqb.stats)"""
     guest_mode: GuestMode = GuestMode.IGNORE
     command_sign: str = "!"
     can_start_games: int = 0
@@ -217,6 +219,7 @@ def parse(data: Any) -> tuple[Config, list[str]]:
         ignored_api=_str(_dict(data.get("api")).get("ignored")).strip() or None,
         points_api=points_api,
         points_active=points_api is not None and _dict(data.get("points")).get("active") is True,
+        stats_api=_str(_dict(data.get("api")).get("stats")).strip() or None,
         guest_mode=guest_mode,
         jointext=_str(data.get("jointext")),
         quote_cron=quote_cron,
