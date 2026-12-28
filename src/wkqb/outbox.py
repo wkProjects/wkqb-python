@@ -8,6 +8,7 @@ they waited longer than MAX_AGE (a greeting minutes later would be odd). Chat te
 at DEBUG (see the privacy policy of wkqb.de).
 
 Webkicks refuses messages longer than MAX_MESSAGE_BYTES, so longer ones are shortened (fit()).
+It also drops everything after a line break without an error, so line breaks become spaces.
 """
 
 import asyncio
@@ -28,6 +29,7 @@ MAX_AGE = 60.0
 #: More waiting messages are dropped; at INTERVAL, 20 messages take almost a minute
 MAX_QUEUED = 20
 ELLIPSIS = "…"
+_LINE_BREAKS = re.compile(r"[\r\n]+")
 #: A shortened message ends at a space if there is one within this many characters
 _WORD_BOUNDARY = 40
 #: An HTML tag or entity that the cut would split
@@ -92,6 +94,8 @@ class Outbox:
                 logger.warning("Ausgabe-Warteschlange voll, Nachricht verworfen")
                 logger.debug("Verworfen: %s", text)
                 continue
+            # not stripped: a leading space keeps "\n/kick" from becoming a command
+            text = _LINE_BREAKS.sub(" ", text)
             if (size := len(text.encode())) > MAX_MESSAGE_BYTES:
                 logger.warning("Nachricht zu lang für Webkicks (%d Bytes), gekürzt", size)
                 text = fit(text)

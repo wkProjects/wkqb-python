@@ -67,6 +67,18 @@ async def test_a_message_after_a_pause_is_sent_at_once() -> None:
     assert chat.sent[1][0] - queued < 0.05
 
 
+def test_line_breaks_become_spaces() -> None:
+    outbox = Outbox()
+    outbox.put("Hallo Frank\nx, willkommen!", "a\r\n\r\nb\rc", "\n", "\n/kick Frank")
+    assert outbox.pending() == ["Hallo Frank x, willkommen!", "a b c", " /kick Frank"]
+
+
+def test_line_breaks_are_replaced_before_shortening() -> None:
+    outbox = Outbox()
+    outbox.put("a" + "\r\n" * MAX_MESSAGE_BYTES + "b")
+    assert outbox.pending() == ["a b"]
+
+
 async def test_full_queue_drops(caplog: pytest.LogCaptureFixture) -> None:
     outbox = Outbox(max_queued=2)
     outbox.put("a", "b", "c")

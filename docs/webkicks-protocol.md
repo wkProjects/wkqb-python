@@ -60,6 +60,23 @@ longer messages (`wkqb.outbox.fit()`), and `webkicks.send()` raises `MessageRefu
 Errors of commands (unknown room, whisper to someone offline) arrive as Chat-Bot-PM in the stream, not in the
 answer.
 
+The input field of the browser has `maxlength="800"`.
+
+### Spaces and line breaks
+
+Measured on 2026-12-28 (spaces with a normal account and a moderator, line breaks mostly with the normal account):
+
+- Spaces are neither stripped nor combined, at the ends or inside, in public messages, whispers and `/me`; tabs,
+  non-breaking and other Unicode spaces neither. The stream has them all, only the browser shows runs of spaces as one.
+- All of them count towards the 820 bytes: 820 bytes plus one leading or trailing space are refused.
+- A message of only spaces is sent and looks empty.
+- With spaces before it, `/f NAME text` is no command but a **public** message.
+- Everything from the first LF or CRLF on is dropped (also in whispers), still with HTTP 204. It isn't run as a command
+  either, but it counts towards the 820 bytes. If the message starts with a line break, an empty message appears.
+- A lone CR, U+2028 and U+0085 are passed through.
+- A typed `&#10;` arrives unchanged, and `wkqb.events.plain()` makes a real line break of it. The outbox replaces line
+  breaks with spaces, so a reaction that repeats such text isn't cut.
+
 ### Flood protection
 
 Normal accounts are warned for sending fast: a public Chat-Bot line `1. Flooding-Verwarnung f&uuml;r <b>N</b>!`
